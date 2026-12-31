@@ -17,7 +17,7 @@ async def connect_to():
 
     async def _start(**options):
         server = uvicorn.Server(
-            uvicorn.Config(create_app(total_rounds=1, **options), port=0, log_level="warning")
+            uvicorn.Config(create_app(total_rounds=1, pick_twist=lambda: None, **options), port=0, log_level="warning")
         )
         running.append((server, asyncio.create_task(server.serve())))
         while not server.started:
@@ -163,3 +163,23 @@ async def test_only_the_host_changes_the_mode(connect):
         while player.states[-1]["level"] != "picante":
             await asyncio.sleep(0.01)
     assert not (await host.call("host:settings", {"level": "extremo", "allowCustom": True}))["ok"]
+
+
+async def test_basta_turn_over_sockets(connect):
+    host = await connect()
+    created = await host.call("host:create")
+    players = {}
+    for i in range(3):
+        client = await connect()
+        res = await client.call("player:join", {"code": created["code"], "name": f"P{i}"})
+        players[res["playerId"]] = client
+    assert await host.call("host:settings", {"level": "normal", "allowCustom": True, "game": "basta"}) == {"ok": True}
+    assert await host.call("host:start") == {"ok": True}
+    turn = (await wait_for_phase(host, "turn"))["basta"]["turnId"]
+    assert await players[turn].call("player:letter", {"letter": "A"}) == {"ok": True}
+    other = players[turn]
+    assert not (await other.call("player:challenge"))["ok"]
+    challenger = next(c for pid, c in players.items() if pid != turn)
+    assert await challenger.call("player:challenge") == {"ok": True}
+    await wait_for_phase(host, "challenge")
+    assert not (await challenger.call("player:judge", {"valid": "no"}))["ok"]

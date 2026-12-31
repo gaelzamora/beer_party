@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { CODE_LENGTH, MAX_NAME_LENGTH, type RoomState } from '../protocol';
+import { BastaBoard } from '../components/BastaBoard';
+import { Drinkers, PickPartner, TwistBanner } from '../components/Twist';
 import { Countdown } from '../components/Countdown';
-import { LEVEL_LABELS } from '../components/ModePicker';
+import { GAME_LABELS, LEVEL_LABELS } from '../components/ModePicker';
 import { GameSummary } from '../components/GameSummary';
 import { QuestionForm } from '../components/QuestionForm';
 import { ResultsChart } from '../components/ResultsChart';
 import { VoteButtons } from '../components/VoteButtons';
-import { playerName, socket, useOnConnect, useRoomState } from '../socket';
+import { socket, useOnConnect, useRoomState } from '../socket';
 
 const STORAGE_KEY = 'party:player';
 
@@ -136,8 +138,10 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
       <section className="center">
         <h2>¡Ya estás dentro!</h2>
         <p className="muted">Esperando a que el host empiece… ({state.players.length} jugadores)</p>
-        <p>Modo: {LEVEL_LABELS[state.level]}</p>
-        {state.allowCustom && myself && <QuestionForm sent={myself.questionsSent} />}
+        <p>
+          {GAME_LABELS[state.game]} · {LEVEL_LABELS[state.level]}
+        </p>
+        {state.game === 'likely' && state.allowCustom && myself && <QuestionForm sent={myself.questionsSent} />}
       </section>
     );
   }
@@ -156,6 +160,7 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
       <section className="center">
         <p className="muted">¿Quién es más probable que…</p>
         <h2>{state.question}?</h2>
+        <TwistBanner state={state} />
         <Countdown state={state} />
         <VoteButtons state={state} me={me} onError={onError} />
       </section>
@@ -163,16 +168,11 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
   }
 
   if (state.phase === 'results') {
-    const iLost = state.losers.includes(me);
     return (
       <section className="center">
-        {iLost ? (
-          <h1 className="drink">¡Te toca tomar! 🍺</h1>
-        ) : state.losers.length > 0 ? (
-          <h2>Le toca a {state.losers.map((id) => playerName(state, id)).join(' y ')} 😈</h2>
-        ) : (
-          <h2>Nadie votó 🤷</h2>
-        )}
+        {state.drinkers.includes(me) && <h1 className="drink">¡Te toca tomar! 🍺</h1>}
+        <Drinkers state={state} />
+        <PickPartner state={state} me={me} onError={onError} />
         <p className="muted">¿Quién es más probable que {state.question}?</p>
         <ResultsChart state={state} />
         <Countdown state={state} />
@@ -180,12 +180,14 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
     );
   }
 
+  if (state.phase !== 'finished') return <BastaBoard state={state} me={me} onError={onError} />;
+
   return (
     <section className="center">
       <h2>¡Se acabó! 🎉</h2>
       <GameSummary state={state} />
       <p className="muted">El host puede empezar otra partida</p>
-      {state.allowCustom && myself && <QuestionForm sent={myself.questionsSent} />}
+      {state.game === 'likely' && state.allowCustom && myself && <QuestionForm sent={myself.questionsSent} />}
     </section>
   );
 }

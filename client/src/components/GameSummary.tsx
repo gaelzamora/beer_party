@@ -22,7 +22,7 @@ export function GameSummary({ state }: { state: RoomState }) {
           <tr>
             <th>Jugador</th>
             <th>Tomó 🍺</th>
-            <th>Votos</th>
+            <th>{summary.column}</th>
           </tr>
         </thead>
         <tbody>
@@ -30,7 +30,7 @@ export function GameSummary({ state }: { state: RoomState }) {
             <tr key={r.playerId}>
               <td>{playerName(state, r.playerId)}</td>
               <td>{r.drinks}</td>
-              <td>{r.votes}</td>
+              <td>{r.score}</td>
             </tr>
           ))}
         </tbody>

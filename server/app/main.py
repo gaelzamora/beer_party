@@ -9,7 +9,8 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .game.room import RESULTS_SECONDS, VOTE_SECONDS
+from .categories import NORMAL_CATEGORIES, SPICY_CATEGORIES
+from .game.room import random_twist
 from .game.room_manager import RoomManager
 from .questions import NORMAL_QUESTIONS, SPICY_QUESTIONS
 from .sockets import register_handlers
@@ -21,12 +22,14 @@ CLIENT_DIST = Path(__file__).resolve().parents[2] / "client" / "dist"
 logger = logging.getLogger("uvicorn.error")
 
 
-def create_app(
-    total_rounds: int = 10,
-    vote_seconds: float = VOTE_SECONDS,
-    results_seconds: float = RESULTS_SECONDS,
-) -> socketio.ASGIApp:
-    rooms = RoomManager(NORMAL_QUESTIONS, total_rounds, vote_seconds, results_seconds, SPICY_QUESTIONS)
+def create_app(**room_options) -> socketio.ASGIApp:
+    """`room_options` permite a los tests acortar tiempos y fijar las rondas especiales."""
+    rooms = RoomManager(
+        NORMAL_QUESTIONS,
+        spicy_questions=SPICY_QUESTIONS,
+        categories={"normal": NORMAL_CATEGORIES, "picante": SPICY_CATEGORIES},
+        **{"pick_twist": random_twist, **room_options},
+    )
 
     async def sweep_forever() -> None:
         while True:

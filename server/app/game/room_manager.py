@@ -1,7 +1,7 @@
 import random
 import time
 
-from .room import RESULTS_SECONDS, VOTE_SECONDS, Room
+from .room import Room
 
 CODE_LENGTH = 4
 # Sin letras que se confunden al dictarlas o leerlas (I, O, L).
@@ -11,24 +11,16 @@ ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ"
 class RoomManager:
     """Salas en memoria. Para correr varias instancias habría que moverlas a Redis."""
 
-    def __init__(
-        self,
-        questions: list[str],
-        total_rounds: int = 10,
-        vote_seconds: float = VOTE_SECONDS,
-        results_seconds: float = RESULTS_SECONDS,
-        spicy_questions: list[str] | None = None,
-    ) -> None:
+    def __init__(self, questions: list[str], **room_options) -> None:
         self._questions = questions
-        self._total_rounds = total_rounds
-        self._timing = {"vote_seconds": vote_seconds, "results_seconds": results_seconds, "spicy_questions": spicy_questions}
+        self._room_options = room_options  # Se pasan tal cual a cada Room.
         self._rooms: dict[str, Room] = {}
 
     def create(self) -> Room:
         code = ""
         while not code or code in self._rooms:
             code = "".join(random.choices(ALPHABET, k=CODE_LENGTH))
-        room = Room(code, self._questions, self._total_rounds, **self._timing)
+        room = Room(code, self._questions, **self._room_options)
         self._rooms[code] = room
         return room
 

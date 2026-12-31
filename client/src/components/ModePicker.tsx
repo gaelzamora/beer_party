@@ -7,12 +7,15 @@ export const LEVEL_LABELS: Record<Level, string> = {
   mezclado: '🔀 Mezclado',
 };
 
+export const GAME_LABELS = { likely: '¿Quién es más probable?', basta: 'Basta' };
+
 export function ModePicker({ state, onError }: { state: RoomState; onError: (e: string | null) => void }) {
   const change = async (patch: Partial<Settings>) => {
     onError(null);
     const res = await socket.emitWithAck('host:settings', {
       level: state.level,
       allowCustom: state.allowCustom,
+      game: state.game,
       ...patch,
     });
     if (!res.ok) onError(res.error);
@@ -27,14 +30,20 @@ export function ModePicker({ state, onError }: { state: RoomState; onError: (e: 
   return (
     <>
       <div className="options">
+        {option('🤔 ¿Quién es más probable?', state.game === 'likely', { game: 'likely' })}
+        {option('🔤 Basta', state.game === 'basta', { game: 'basta' })}
+      </div>
+      <div className="options">
         {(Object.keys(LEVEL_LABELS) as Level[]).map((level) =>
           option(LEVEL_LABELS[level], state.level === level, { level }),
         )}
       </div>
-      <div className="options">
-        {option('🎲 Aleatorias', !state.allowCustom, { allowCustom: false })}
-        {option('✍️ Del grupo', state.allowCustom, { allowCustom: true })}
-      </div>
+      {state.game === 'likely' && (
+        <div className="options">
+          {option('🎲 Aleatorias', !state.allowCustom, { allowCustom: false })}
+          {option('✍️ Del grupo', state.allowCustom, { allowCustom: true })}
+        </div>
+      )}
     </>
   );
 }

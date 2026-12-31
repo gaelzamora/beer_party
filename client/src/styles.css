@@ -290,3 +290,118 @@ input {
   justify-content: center;
   gap: 0.5rem;
 }
+
+/* Fondo animado: luces de neón (::before) y burbujas de cerveza (::after).
+   Solo se anima transform, que es barato para la batería del celular. */
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+}
+
+body::before {
+  inset: -25%;
+  background:
+    radial-gradient(circle at 25% 30%, rgb(255 79 139 / 0.38), transparent 32%),
+    radial-gradient(circle at 75% 35%, rgb(122 92 255 / 0.4), transparent 34%),
+    radial-gradient(circle at 50% 75%, rgb(45 150 255 / 0.28), transparent 34%);
+  animation: neon 14s ease-in-out infinite alternate;
+}
+
+body::after {
+  /* Sobra un mosaico (320px) abajo para que la repetición no se note. */
+  inset: 0 0 -320px 0;
+  background-image:
+    radial-gradient(circle at 30px 40px, rgb(255 194 61 / 0.35) 5px, transparent 6px),
+    radial-gradient(circle at 150px 110px, rgb(255 194 61 / 0.22) 10px, transparent 11px),
+    radial-gradient(circle at 90px 200px, rgb(255 224 150 / 0.3) 3px, transparent 4px),
+    radial-gradient(circle at 200px 260px, rgb(255 194 61 / 0.28) 6px, transparent 7px),
+    radial-gradient(circle at 50px 290px, rgb(255 224 150 / 0.2) 8px, transparent 9px);
+  background-size: 240px 320px;
+  animation: bubbles 12s linear infinite;
+}
+
+@keyframes neon {
+  from {
+    transform: translate(-6%, -4%) scale(1);
+  }
+  to {
+    transform: translate(6%, 5%) scale(1.15);
+  }
+}
+
+@keyframes bubbles {
+  to {
+    transform: translateY(-320px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::before,
+  body::after,
+  .drink {
+    animation: none;
+  }
+}
+
+/* Basta */
+.category {
+  margin: 0;
+  color: var(--accent-2);
+}
+
+.wheel {
+  position: relative;
+  width: min(92vw, 24rem);
+  aspect-ratio: 1;
+}
+
+.wheel .key {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 12%;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 50%;
+  font-weight: 800;
+}
+
+/* En espera de turno las letras se ven, pero apagadas. */
+.wheel .key:disabled {
+  opacity: 0.75;
+  background: var(--panel);
+  cursor: default;
+}
+
+.wheel .key.used {
+  opacity: 0.2;
+  text-decoration: line-through;
+}
+
+.wheel-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.wheel-center .countdown {
+  font-size: 4rem;
+}
+
+.letter {
+  color: var(--accent-2);
+  font-size: 1.5em;
+}
+
+.notice {
+  background: var(--panel);
+  border: 1px solid var(--accent-2);
+  border-radius: 0.75rem;
+  padding: 0.5rem 1rem;
+  margin: 0;
+}

@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from app.game.room import RESULTS_SECONDS, VOTE_SECONDS, GameError, Room
+from app.game.errors import GameError
+from app.game.room import RESULTS_SECONDS, VOTE_SECONDS, Room
 
 
 def make_room(n=3, total_rounds=3):
@@ -184,7 +185,7 @@ def test_summary_counts_the_whole_game_and_resets():
     room.next()  # fin
 
     summary = room.to_state()["summary"]
-    assert summary["ranking"][0] == {"playerId": b, "drinks": 2, "votes": 3}
+    assert summary["ranking"][0] == {"playerId": b, "drinks": 2, "score": 3}
     titles = {t["title"]: t["playerIds"] for t in summary["titles"]}
     assert titles["Alma del desmadre"] == [b]
     assert titles["Narcisista"] == [b]
@@ -224,3 +225,31 @@ def test_random_mode_rejects_player_questions():
     room.start()
     with pytest.raises(GameError, match="antes de empezar"):
         room.configure("picante", True)
+
+
+@pytest.mark.parametrize(
+    "twist, drinks", [(None, [0, 1, 0]), ("doble", [0, 2, 0]), ("traicion", [1, 0, 1]), ("compartido", [0, 1, 0])]
+)
+def test_special_rounds_change_who_drinks(twist, drinks):
+    room = Room("ABCD", ["q1", "q2"], pick_twist=lambda: twist)
+    a, b, c = (room.join(f"P{i}").id for i in range(3))
+    room.start()
+    for voter, target in [(a, b), (b, a), (c, b)]:
+        room.vote(voter, target)
+    assert [room.players[i].drinks for i in (a, b, c)] == drinks
+
+
+def test_shared_drink_lets_only_the_loser_pick_once():
+    room = Room("ABCD", ["q1", "q2"], pick_twist=lambda: "compartido")
+    a, b, c = (room.join(f"P{i}").id for i in range(3))
+    room.start()
+    for voter in (a, b, c):
+        room.vote(voter, b)
+    with pytest.raises(GameError, match="No te toca"):
+        room.pick(a, c)
+    with pytest.raises(GameError, match="otra persona"):
+        room.pick(b, b)
+    room.pick(b, c)
+    assert room.players[c].drinks == 1
+    with pytest.raises(GameError, match="Ya elegiste"):
+        room.pick(b, a)

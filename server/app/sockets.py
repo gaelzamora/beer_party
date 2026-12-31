@@ -8,7 +8,8 @@ from dataclasses import dataclass
 
 import socketio
 
-from .game.room import GameError, Room
+from .game.errors import GameError
+from .game.room import Room
 from .game.room_manager import RoomManager
 
 logger = logging.getLogger(__name__)
@@ -112,7 +113,8 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
             (level,) = _fields(data, "level")
             if not isinstance(data.get("allowCustom"), bool):
                 raise GameError("Datos inválidos")
-            room.configure(level, data["allowCustom"])
+            game = data.get("game")
+            room.configure(level, data["allowCustom"], game if isinstance(game, str) else None)
             return room, {}
 
         return await handle(action)
@@ -154,6 +156,36 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
 
         return await handle(action)
 
+    def player_action(sid: str, apply: Callable[[Room, str], None]):
+        """Ejecuta una acción de jugador sobre su sala."""
+
+        def action():
+            session = sessions.get(sid)
+            room = rooms.get(session.code) if session else None
+            if not room or not session.player_id:
+                raise GameError("No estás en una sala")
+            apply(room, session.player_id)
+            return room, {}
+
+        return handle(action)
+
+    async def player_letter(sid: str, data=None):
+        return await player_action(sid, lambda room, me: room.play_letter(me, *_fields(data, "letter")))
+
+    async def player_challenge(sid: str, *_):
+        return await player_action(sid, lambda room, me: room.challenge_word(me))
+
+    async def player_judge(sid: str, data=None):
+        def apply(room: Room, me: str) -> None:
+            if not isinstance(data, dict) or not isinstance(data.get("valid"), bool):
+                raise GameError("Datos inválidos")
+            room.judge_word(me, data["valid"])
+
+        return await player_action(sid, apply)
+
+    async def player_pick(sid: str, data=None):
+        return await player_action(sid, lambda room, me: room.pick(me, *_fields(data, "targetId")))
+
     async def disconnect(sid: str, *_):
         session = sessions.pop(sid, None)
         if not session or not session.player_id:
@@ -174,6 +206,10 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
         "host:settings": host_settings,
         "player:join": player_join,
         "player:vote": player_vote,
+        "player:letter": player_letter,
+        "player:challenge": player_challenge,
+        "player:judge": player_judge,
+        "player:pick": player_pick,
         "player:question": player_question,
         "disconnect": disconnect,
     }.items():

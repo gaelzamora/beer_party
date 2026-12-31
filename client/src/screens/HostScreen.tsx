@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { MAX_NAME_LENGTH, MIN_PLAYERS, type RoomState } from '../protocol';
+import { BastaBoard } from '../components/BastaBoard';
+import { Drinkers, PickPartner, TwistBanner } from '../components/Twist';
 import { Countdown } from '../components/Countdown';
 import { ModePicker } from '../components/ModePicker';
 import { GameSummary } from '../components/GameSummary';
 import { QuestionForm } from '../components/QuestionForm';
 import { ResultsChart } from '../components/ResultsChart';
 import { VoteButtons } from '../components/VoteButtons';
-import { playerName, socket, useOnConnect, useRoomState } from '../socket';
+import { socket, useOnConnect, useRoomState } from '../socket';
 
 const STORAGE_KEY = 'party:host';
 /** Datos del host cuando además juega. */
@@ -82,12 +84,13 @@ export function HostScreen() {
       {error && <div className="banner error">{error}</div>}
       {state.phase === 'lobby' && <Lobby state={state} me={me} onJoin={join} onStart={start} onError={setError} />}
       {state.phase === 'voting' && <Voting state={state} me={me} onError={setError} />}
-      {state.phase === 'results' && <Results state={state} me={me} />}
+      {state.phase === 'results' && <Results state={state} me={me} onError={setError} />}
+      <BastaBoard state={state} me={state.players.some((p) => p.id === me) ? me : null} onError={setError} />
       {state.phase === 'finished' && (
         <section className="center">
           <h1>¡Se acabó! 🎉</h1>
           <GameSummary state={state} />
-          {state.players.map((p) => state.allowCustom && p.id === me && <QuestionForm key={p.id} sent={p.questionsSent} />)}
+          {state.players.map((p) => state.game === 'likely' && state.allowCustom && p.id === me && <QuestionForm key={p.id} sent={p.questionsSent} />)}
           <ModePicker state={state} onError={setError} />
           <button className="big" onClick={start}>
             Jugar otra vez
@@ -143,8 +146,8 @@ function Lobby({ state, me, onJoin, onStart, onError }: LobbyProps) {
         ))}
       </ul>
       {!state.players.some((p) => p.id === me) && <HostJoinForm onJoin={onJoin} />}
-      {state.players.map((p) => state.allowCustom && p.id === me && <QuestionForm key={p.id} sent={p.questionsSent} />)}
-      {state.allowCustom && state.customCount > 0 && <p className="muted">Preguntas del grupo listas: {state.customCount}</p>}
+      {state.players.map((p) => state.game === 'likely' && state.allowCustom && p.id === me && <QuestionForm key={p.id} sent={p.questionsSent} />)}
+      {state.game === 'likely' && state.allowCustom && state.customCount > 0 && <p className="muted">Preguntas del grupo listas: {state.customCount}</p>}
       <button className="big" disabled={online.length < MIN_PLAYERS} onClick={onStart}>
         {online.length < MIN_PLAYERS
           ? `Faltan ${MIN_PLAYERS - online.length} jugadores`
@@ -171,6 +174,7 @@ function Voting({ state, me, onError }: VotingProps) {
       </p>
       <h2 className="question-label">¿Quién es más probable que…</h2>
       <h1 className="question">{state.question}?</h1>
+      <TwistBanner state={state} />
       <Countdown state={state} />
       <p className="muted">
         {voted} de {online.length} ya votaron
@@ -187,19 +191,20 @@ function Voting({ state, me, onError }: VotingProps) {
   );
 }
 
-function Results({ state, me }: { state: RoomState; me: string | null }) {
+interface ResultsProps {
+  state: RoomState;
+  me: string | null;
+  onError: (error: string | null) => void;
+}
+
+function Results({ state, me, onError }: ResultsProps) {
   const isLast = state.round >= state.totalRounds;
   return (
     <section className="center">
       <h2 className="question-label">¿Quién es más probable que {state.question}?</h2>
-      {state.losers.length > 0 ? (
-        <h1 className="loser">
-          {state.losers.map((id) => playerName(state, id)).join(' y ')} ¡a tomar! 🍺
-        </h1>
-      ) : (
-        <h1>Nadie votó 🤷</h1>
-      )}
-      {me && state.losers.includes(me) && <h2 className="drink">¡Te toca tomar! 🍺</h2>}
+      <Drinkers state={state} />
+      {me && state.drinkers.includes(me) && <h2 className="drink">¡Te toca tomar! 🍺</h2>}
+      <PickPartner state={state} me={me} onError={onError} />
       <ResultsChart state={state} />
       <p className="muted">{isLast ? 'Termina en' : 'Siguiente pregunta en'}</p>
       <Countdown state={state} />

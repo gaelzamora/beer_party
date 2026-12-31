@@ -12,6 +12,9 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .basta import BASTA_ROUNDS, ROUND_END_SECONDS, TURN_SECONDS, Basta
+from .errors import GameError
+
 MIN_PLAYERS = 3
 MAX_PLAYERS = 12
 MAX_NAME_LENGTH = 16
@@ -21,10 +24,11 @@ MAX_QUESTIONS_PER_PLAYER = 3
 MAX_QUESTION_LENGTH = 100
 MAX_CUSTOM_QUESTIONS = 50
 LEVELS = ("normal", "picante", "mezclado")
-
-
-class GameError(Exception):
-    """Error que se puede mostrar tal cual al usuario."""
+GAMES = ("likely", "basta")
+# Rondas especiales de "¿Quién es más probable?".
+TWISTS = ("doble", "compartido", "traicion")
+TWIST_CHANCE = 0.3
+PICK_EXTRA_SECONDS = 4  # Tiempo extra de resultados para elegir compañero de trago.
 
 
 @dataclass
@@ -39,10 +43,17 @@ class Player:
     self_votes: int = 0
     majority_votes: int = 0  # Veces que votó por quien terminó tomando.
     missed_votes: int = 0
+    words: int = 0
+    words_rejected: int = 0
+    challenges: int = 0
 
 
 def _shuffled(items: list[str]) -> list[str]:
     return random.sample(items, len(items))
+
+
+def random_twist() -> str | None:
+    return random.choice(TWISTS) if random.random() < TWIST_CHANCE else None
 
 
 class Room:
@@ -55,6 +66,10 @@ class Room:
         vote_seconds: float = VOTE_SECONDS,
         results_seconds: float = RESULTS_SECONDS,
         spicy_questions: list[str] | None = None,
+        categories: dict[str, list[str]] | None = None,
+        turn_seconds: float = TURN_SECONDS,
+        round_end_seconds: float = ROUND_END_SECONDS,
+        pick_twist: Callable[[], str | None] = lambda: None,
     ) -> None:
         if not questions:
             raise ValueError("Se necesita al menos una pregunta")
@@ -80,7 +95,17 @@ class Room:
         self._decks: dict[str, list[str]] = {"normal": [], "picante": []}
         self._custom: list[str] = []  # Preguntas de los jugadores que aún no salen.
         self._game_questions: list[str] = []
-        self._shuffle = shuffle
+        self.shuffle = shuffle
+        self.game = "likely"  # Juego elegido para la siguiente partida.
+        self.basta: Basta | None = None  # Partida de Basta en curso o recién terminada.
+        self._categories = categories or {"normal": ["Animales"], "picante": ["Apodos"]}
+        self._category_decks: dict[str, list[str]] = {"normal": [], "picante": []}
+        self._turn_seconds = turn_seconds
+        self._round_end_seconds = round_end_seconds
+        self._pick_twist = pick_twist
+        self.twist: str | None = None
+        self.drinkers: list[str] = []
+        self.picks: dict[str, str] = {}  # perdedor -> con quién comparte el trago
 
     def join(self, raw_name: str, player_id: str | None = None) -> Player:
         """Agrega un jugador nuevo o reconecta uno existente (si manda su id)."""
@@ -119,6 +144,8 @@ class Room:
             return
 
         player.connected = False
+        if self.basta:
+            self.basta.on_disconnect(player_id)
         # Si solo faltaba su voto, no dejamos a todos esperando.
         if self.phase == "voting" and self._all_connected_voted():
             self._close_voting()
@@ -130,19 +157,32 @@ class Room:
         if sum(p.connected for p in self.players.values()) < MIN_PLAYERS:
             raise GameError(f"Se necesitan al menos {MIN_PLAYERS} jugadores")
         self.round = 0
+        self.votes.clear()
+        for player in self.players.values():
+            player.drinks = player.votes_received = player.self_votes = 0
+            player.majority_votes = player.missed_votes = 0
+            player.words = player.words_rejected = player.challenges = 0
+        if self.game == "basta":
+            categories = self._pick_mixed(self._categories, self._category_decks, BASTA_ROUNDS)
+            self.basta = Basta(self, categories, self._turn_seconds, self._round_end_seconds)
+            self.basta.start()
+            return
+        self.basta = None
         self._game_questions = self._pick_questions()
         for player in self.players.values():
             player.questions_sent = 0
-            player.drinks = player.votes_received = player.self_votes = 0
-            player.majority_votes = player.missed_votes = 0
         self._next_round()
 
-    def configure(self, level: str, allow_custom: bool) -> None:
+    def configure(self, level: str, allow_custom: bool, game: str | None = None) -> None:
         self._touch()
         if self.phase not in ("lobby", "finished"):
             raise GameError("Solo puedes cambiar el modo antes de empezar")
         if level not in LEVELS:
             raise GameError("Ese nivel no existe")
+        if game is not None:
+            if game not in GAMES:
+                raise GameError("Ese juego no existe")
+            self.game = game
         self.level = level
         self.allow_custom = allow_custom
 
@@ -187,10 +227,41 @@ class Room:
         if self._all_connected_voted():
             self._close_voting()
 
+    def play_letter(self, player_id: str, letter: str) -> None:
+        self._touch()
+        self._require_basta().play(player_id, letter)
+
+    def challenge_word(self, player_id: str) -> None:
+        self._touch()
+        self._require_basta().start_challenge(player_id)
+
+    def judge_word(self, player_id: str, valid: bool) -> None:
+        self._touch()
+        self._require_basta().judge(player_id, valid)
+
+    def pick(self, player_id: str, target_id: str) -> None:
+        """Ronda de castigo compartido: quien perdió elige quién toma con él."""
+        self._touch()
+        if self.phase != "results" or self.twist != "compartido" or player_id not in self.losers:
+            raise GameError("No te toca elegir")
+        if target_id not in self.players or target_id == player_id:
+            raise GameError("Elige a otra persona")
+        if player_id in self.picks:
+            raise GameError("Ya elegiste")
+        self.picks[player_id] = target_id
+        self.players[target_id].drinks += 1
+
+    def _require_basta(self) -> Basta:
+        if not self.basta:
+            raise GameError("No están jugando Basta")
+        return self.basta
+
     def next(self) -> None:
         """Termina la fase actual: se llama cuando se acaba el tiempo."""
         self._touch()
-        if self.phase == "voting":
+        if self.basta and self.phase in ("turn", "challenge", "round_end"):
+            self.basta.expire()
+        elif self.phase == "voting":
             self._close_voting()
         elif self.phase == "results":
             if self.round >= self.total_rounds:
@@ -217,10 +288,15 @@ class Room:
                 for p in self.players.values()
             ],
             "round": self.round,
-            "totalRounds": self.total_rounds,
+            "totalRounds": self.basta.total_rounds if self.basta else self.total_rounds,
             "question": self.question,
             "results": self.results,
             "losers": self.losers,
+            "game": self.game,
+            "twist": self.twist,
+            "drinkers": self.drinkers,
+            "picks": self.picks,
+            "basta": self.basta.to_state() if self.basta and self.phase in ("turn", "challenge", "round_end") else None,
             # Solo la cantidad: las preguntas son anónimas y sorpresa.
             "customCount": len(self._custom),
             "level": self.level,
@@ -232,19 +308,22 @@ class Room:
 
     def _pick_questions(self) -> list[str]:
         """Las de los jugadores entran primero; el resto sale de los mazos, según el nivel."""
-        custom = self._shuffle(self._custom)[: self.total_rounds] if self.allow_custom else []
+        custom = self.shuffle(self._custom)[: self.total_rounds] if self.allow_custom else []
         for question in custom:
             self._custom.remove(question)
-        picked = list(custom)
-        levels = self._shuffle(["normal", "picante"]) if self.level == "mezclado" else [self.level]
-        for i in range(self.total_rounds - len(picked)):
-            picked.append(self._draw(levels[i % len(levels)]))
-        return self._shuffle(picked)
+        rest = self._pick_mixed(self._questions, self._decks, self.total_rounds - len(custom))
+        return self.shuffle(custom + rest)
 
-    def _draw(self, level: str) -> str:
-        if not self._decks[level]:
-            self._decks[level] = self._shuffle(self._questions[level])
-        return self._decks[level].pop()
+    def _pick_mixed(self, source: dict[str, list[str]], decks: dict[str, list[str]], amount: int) -> list[str]:
+        """Saca cartas según el nivel. Los mazos se conservan entre partidas para no repetir."""
+        levels = self.shuffle(["normal", "picante"]) if self.level == "mezclado" else [self.level]
+        picked = []
+        for i in range(amount):
+            level = levels[i % len(levels)]
+            if not decks[level]:
+                decks[level] = self.shuffle(source[level])
+            picked.append(decks[level].pop())
+        return picked
 
     def _summary(self) -> dict:
         players = list(self.players.values())
@@ -256,22 +335,33 @@ class Room:
             winners = [p.id for p in players if getattr(p, stat) == best]
             return {"emoji": emoji, "title": name, "playerIds": winners, "detail": detail.format(best)}
 
-        titles = [
-            title("🔥", "Alma del desmadre", "votes_received", "Votos recibidos: {}"),
-            title("🪞", "Narcisista", "self_votes", "Veces que votó por sí mismo: {}"),
-            title("🔮", "Lee mentes", "majority_votes", "Veces que le atinó a quién tomaba: {}"),
-            title("😴", "Se quedó dormido", "missed_votes", "Rondas sin votar: {}"),
-        ]
-        # El santo solo tiene sentido si no todos recibieron los mismos votos.
-        fewest = min((p.votes_received for p in players), default=0)
-        if any(p.votes_received != fewest for p in players):
-            saints = [p.id for p in players if p.votes_received == fewest]
-            titles.append(
-                {"emoji": "😇", "title": "El santo de la noche", "playerIds": saints, "detail": f"Votos recibidos: {fewest}"}
-            )
-        ranking = sorted(players, key=lambda p: (-p.drinks, -p.votes_received))
+        if self.basta:
+            column, stat = "Palabras", "words"
+            titles = [
+                title("⚡", "Lengua rápida", "words", "Palabras dichas: {}"),
+                title("🍺", "Se le traba la lengua", "drinks", "Veces que tomó: {}"),
+                title("⚖️", "El juez", "challenges", "Reclamos: {}"),
+                title("🤥", "Inventa palabras", "words_rejected", "Palabras anuladas: {}"),
+            ]
+        else:
+            column, stat = "Votos", "votes_received"
+            titles = [
+                title("🔥", "Alma del desmadre", "votes_received", "Votos recibidos: {}"),
+                title("🪞", "Narcisista", "self_votes", "Veces que votó por sí mismo: {}"),
+                title("🔮", "Lee mentes", "majority_votes", "Veces que le atinó al más votado: {}"),
+                title("😴", "Se quedó dormido", "missed_votes", "Rondas sin votar: {}"),
+            ]
+            # El santo solo tiene sentido si no todos recibieron los mismos votos.
+            fewest = min((p.votes_received for p in players), default=0)
+            if any(p.votes_received != fewest for p in players):
+                saints = [p.id for p in players if p.votes_received == fewest]
+                detail = f"Votos recibidos: {fewest}"
+                titles.append({"emoji": "😇", "title": "El santo de la noche", "playerIds": saints, "detail": detail})
+
+        ranking = sorted(players, key=lambda p: (-p.drinks, -getattr(p, stat)))
         return {
-            "ranking": [{"playerId": p.id, "drinks": p.drinks, "votes": p.votes_received} for p in ranking],
+            "column": column,
+            "ranking": [{"playerId": p.id, "drinks": p.drinks, "score": getattr(p, stat)} for p in ranking],
             "titles": [t for t in titles if t],
         }
 
@@ -281,6 +371,9 @@ class Room:
         self.votes.clear()
         self.results = None
         self.losers = []
+        self.drinkers = []
+        self.picks = {}
+        self.twist = self._pick_twist()
         self.phase = "voting"
         self.deadline = time.monotonic() + self._vote_seconds
 
@@ -297,10 +390,15 @@ class Room:
             self.players[target].votes_received += 1
             player.self_votes += target == player.id
             player.majority_votes += target in self.losers
-        for loser in self.losers:
-            self.players[loser].drinks += 1
+        if self.twist == "traicion":
+            self.drinkers = [voter for voter, target in self.votes.items() if target in self.losers]
+        else:
+            self.drinkers = list(self.losers)
+        for drinker in self.drinkers:
+            self.players[drinker].drinks += 2 if self.twist == "doble" else 1
         self.phase = "results"
-        self.deadline = time.monotonic() + self._results_seconds
+        extra = PICK_EXTRA_SECONDS if self.twist == "compartido" and self.losers else 0
+        self.deadline = time.monotonic() + self._results_seconds + extra
 
     def _all_connected_voted(self) -> bool:
         connected = [p for p in self.players.values() if p.connected]

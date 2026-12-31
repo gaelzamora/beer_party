@@ -1,4 +1,4 @@
-// Contrato con el servidor. Debe coincidir con server/app/game/room.py y server/app/sockets.py.
+// Contrato con el servidor. Debe coincidir con server/app/game/ y server/app/sockets.py.
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 12;
@@ -7,7 +7,20 @@ export const CODE_LENGTH = 4;
 export const MAX_QUESTIONS_PER_PLAYER = 3;
 export const MAX_QUESTION_LENGTH = 100;
 
-export type Phase = 'lobby' | 'voting' | 'results' | 'finished';
+export type Phase = 'lobby' | 'voting' | 'results' | 'turn' | 'challenge' | 'round_end' | 'finished';
+export type Game = 'likely' | 'basta';
+export type Twist = 'doble' | 'compartido' | 'traicion';
+
+export interface BastaState {
+  category: string;
+  letters: string[];
+  used: string[];
+  turnId: string;
+  lastPlay: { playerId: string; letter: string } | null;
+  challenge: { challengerId: string; authorId: string; letter: string; voted: string[] } | null;
+  verdict: { drinkerId: string; rejected: boolean; letter: string } | null;
+  outcome: { drinkers: string[]; reason: 'timeout' | 'letters' } | null;
+}
 
 export interface PublicPlayer {
   id: string;
@@ -23,10 +36,13 @@ export interface Settings {
   level: Level;
   /** Si los jugadores pueden escribir preguntas. */
   allowCustom: boolean;
+  game: Game;
 }
 
 export interface Summary {
-  ranking: { playerId: string; drinks: number; votes: number }[];
+  /** Título de la columna `score`: votos o palabras, según el juego. */
+  column: string;
+  ranking: { playerId: string; drinks: number; score: number }[];
   titles: { emoji: string; title: string; detail: string; playerIds: string[] }[];
 }
 
@@ -47,6 +63,12 @@ export interface RoomState {
   results: VoteResult[] | null;
   /** IDs de los jugadores más votados: les toca tomar. */
   losers: string[];
+  game: Game;
+  twist: Twist | null;
+  drinkers: string[];
+  /** Castigo compartido: perdedor -> compañero de trago. */
+  picks: Record<string, string>;
+  basta: BastaState | null;
   /** Preguntas de jugadores que todavía no salen. */
   customCount: number;
   level: Level;
@@ -71,6 +93,10 @@ export interface ClientToServerEvents {
   'host:settings': (data: Settings, ack: Ack) => void;
   'player:question': (data: { text: string }, ack: Ack) => void;
   'player:vote': (data: { targetId: string }, ack: Ack) => void;
+  'player:letter': (data: { letter: string }, ack: Ack) => void;
+  'player:challenge': (ack: Ack) => void;
+  'player:judge': (data: { valid: boolean }, ack: Ack) => void;
+  'player:pick': (data: { targetId: string }, ack: Ack) => void;
 }
 
 export interface ServerToClientEvents {
