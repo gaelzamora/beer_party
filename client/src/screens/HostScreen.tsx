@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { MAX_NAME_LENGTH, MIN_PLAYERS, type RoomState } from '../protocol';
 import { Countdown } from '../components/Countdown';
+import { ModePicker } from '../components/ModePicker';
 import { GameSummary } from '../components/GameSummary';
 import { QuestionForm } from '../components/QuestionForm';
 import { ResultsChart } from '../components/ResultsChart';
@@ -79,14 +80,15 @@ export function HostScreen() {
     <main className="host">
       {!connected && <div className="banner">Reconectando…</div>}
       {error && <div className="banner error">{error}</div>}
-      {state.phase === 'lobby' && <Lobby state={state} me={me} onJoin={join} onStart={start} />}
+      {state.phase === 'lobby' && <Lobby state={state} me={me} onJoin={join} onStart={start} onError={setError} />}
       {state.phase === 'voting' && <Voting state={state} me={me} onError={setError} />}
       {state.phase === 'results' && <Results state={state} me={me} />}
       {state.phase === 'finished' && (
         <section className="center">
           <h1>¡Se acabó! 🎉</h1>
           <GameSummary state={state} />
-          {state.players.map((p) => p.id === me && <QuestionForm key={p.id} sent={p.questionsSent} />)}
+          {state.players.map((p) => state.allowCustom && p.id === me && <QuestionForm key={p.id} sent={p.questionsSent} />)}
+          <ModePicker state={state} onError={setError} />
           <button className="big" onClick={start}>
             Jugar otra vez
           </button>
@@ -101,6 +103,7 @@ interface LobbyProps {
   me: string | null;
   onJoin: (name: string) => void;
   onStart: () => void;
+  onError: (error: string | null) => void;
 }
 
 function HostJoinForm({ onJoin }: { onJoin: (name: string) => void }) {
@@ -124,7 +127,7 @@ function HostJoinForm({ onJoin }: { onJoin: (name: string) => void }) {
   );
 }
 
-function Lobby({ state, me, onJoin, onStart }: LobbyProps) {
+function Lobby({ state, me, onJoin, onStart, onError }: LobbyProps) {
   const joinUrl = `${window.location.origin}/play?code=${state.code}`;
   const online = state.players.filter((p) => p.connected);
   return (
@@ -133,14 +136,15 @@ function Lobby({ state, me, onJoin, onStart }: LobbyProps) {
       <p className="url">{joinUrl.replace(/^https?:\/\//, '').replace(/\?.*$/, '')}</p>
       <p className="muted">con el código</p>
       <p className="code">{state.code}</p>
+      <ModePicker state={state} onError={onError} />
       <ul className="chips">
         {online.map((p) => (
           <li key={p.id}>{p.name}</li>
         ))}
       </ul>
       {!state.players.some((p) => p.id === me) && <HostJoinForm onJoin={onJoin} />}
-      {state.players.map((p) => p.id === me && <QuestionForm key={p.id} sent={p.questionsSent} />)}
-      {state.customCount > 0 && <p className="muted">Preguntas del grupo listas: {state.customCount}</p>}
+      {state.players.map((p) => state.allowCustom && p.id === me && <QuestionForm key={p.id} sent={p.questionsSent} />)}
+      {state.allowCustom && state.customCount > 0 && <p className="muted">Preguntas del grupo listas: {state.customCount}</p>}
       <button className="big" disabled={online.length < MIN_PLAYERS} onClick={onStart}>
         {online.length < MIN_PLAYERS
           ? `Faltan ${MIN_PLAYERS - online.length} jugadores`

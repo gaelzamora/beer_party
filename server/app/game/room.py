@@ -20,6 +20,7 @@ RESULTS_SECONDS = 5
 MAX_QUESTIONS_PER_PLAYER = 3
 MAX_QUESTION_LENGTH = 100
 MAX_CUSTOM_QUESTIONS = 50
+LEVELS = ("normal", "picante", "mezclado")
 
 
 class GameError(Exception):
@@ -53,6 +54,7 @@ class Room:
         shuffle: Callable[[list[str]], list[str]] = _shuffled,
         vote_seconds: float = VOTE_SECONDS,
         results_seconds: float = RESULTS_SECONDS,
+        spicy_questions: list[str] | None = None,
     ) -> None:
         if not questions:
             raise ValueError("Se necesita al menos una pregunta")
@@ -71,8 +73,11 @@ class Room:
         self.votes: dict[str, str] = {}  # votante -> votado
         self.results: list[dict] | None = None
         self.losers: list[str] = []
-        self._questions = list(questions)
-        self._deck: list[str] = []
+        self.level = "mezclado"
+        self.allow_custom = True  # Si los jugadores pueden escribir preguntas.
+        self._questions = {"normal": list(questions), "picante": list(spicy_questions or questions)}
+        # Un mazo por nivel: cambiar de modo no hace que se repitan preguntas.
+        self._decks: dict[str, list[str]] = {"normal": [], "picante": []}
         self._custom: list[str] = []  # Preguntas de los jugadores que aún no salen.
         self._game_questions: list[str] = []
         self._shuffle = shuffle
@@ -132,10 +137,21 @@ class Room:
             player.majority_votes = player.missed_votes = 0
         self._next_round()
 
+    def configure(self, level: str, allow_custom: bool) -> None:
+        self._touch()
+        if self.phase not in ("lobby", "finished"):
+            raise GameError("Solo puedes cambiar el modo antes de empezar")
+        if level not in LEVELS:
+            raise GameError("Ese nivel no existe")
+        self.level = level
+        self.allow_custom = allow_custom
+
     def add_question(self, player_id: str, raw_text: str) -> None:
         self._touch()
         if self.phase not in ("lobby", "finished"):
             raise GameError("Solo puedes agregar preguntas antes de empezar")
+        if not self.allow_custom:
+            raise GameError("En esta partida las preguntas son aleatorias")
         player = self.players.get(player_id)
         if not player:
             raise GameError("No estás en esta sala")
@@ -207,22 +223,28 @@ class Room:
             "losers": self.losers,
             # Solo la cantidad: las preguntas son anónimas y sorpresa.
             "customCount": len(self._custom),
+            "level": self.level,
+            "allowCustom": self.allow_custom,
             "summary": self._summary() if self.phase == "finished" else None,
             # Segundos restantes y no una hora fija: el reloj de cada celular puede estar mal.
             "secondsLeft": None if self.deadline is None else max(0.0, self.deadline - time.monotonic()),
         }
 
     def _pick_questions(self) -> list[str]:
-        """Las de los jugadores entran primero; el resto sale del mazo, que se conserva entre partidas."""
-        custom = self._shuffle(self._custom)[: self.total_rounds]
+        """Las de los jugadores entran primero; el resto sale de los mazos, según el nivel."""
+        custom = self._shuffle(self._custom)[: self.total_rounds] if self.allow_custom else []
         for question in custom:
             self._custom.remove(question)
         picked = list(custom)
-        while len(picked) < self.total_rounds:
-            if not self._deck:
-                self._deck = self._shuffle(self._questions)
-            picked.append(self._deck.pop())
+        levels = self._shuffle(["normal", "picante"]) if self.level == "mezclado" else [self.level]
+        for i in range(self.total_rounds - len(picked)):
+            picked.append(self._draw(levels[i % len(levels)]))
         return self._shuffle(picked)
+
+    def _draw(self, level: str) -> str:
+        if not self._decks[level]:
+            self._decks[level] = self._shuffle(self._questions[level])
+        return self._decks[level].pop()
 
     def _summary(self) -> dict:
         players = list(self.players.values())

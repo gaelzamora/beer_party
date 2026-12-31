@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .game.room import RESULTS_SECONDS, VOTE_SECONDS
 from .game.room_manager import RoomManager
-from .questions import QUESTIONS
+from .questions import NORMAL_QUESTIONS, SPICY_QUESTIONS
 from .sockets import register_handlers
 
 ROOM_MAX_IDLE_SECONDS = 2 * 60 * 60
@@ -26,7 +26,7 @@ def create_app(
     vote_seconds: float = VOTE_SECONDS,
     results_seconds: float = RESULTS_SECONDS,
 ) -> socketio.ASGIApp:
-    rooms = RoomManager(QUESTIONS, total_rounds, vote_seconds, results_seconds)
+    rooms = RoomManager(NORMAL_QUESTIONS, total_rounds, vote_seconds, results_seconds, SPICY_QUESTIONS)
 
     async def sweep_forever() -> None:
         while True:

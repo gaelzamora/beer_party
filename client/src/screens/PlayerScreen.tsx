@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { CODE_LENGTH, MAX_NAME_LENGTH, type RoomState } from '../protocol';
 import { Countdown } from '../components/Countdown';
+import { LEVEL_LABELS } from '../components/ModePicker';
 import { GameSummary } from '../components/GameSummary';
 import { QuestionForm } from '../components/QuestionForm';
 import { ResultsChart } from '../components/ResultsChart';
@@ -135,7 +136,8 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
       <section className="center">
         <h2>¡Ya estás dentro!</h2>
         <p className="muted">Esperando a que el host empiece… ({state.players.length} jugadores)</p>
-        {myself && <QuestionForm sent={myself.questionsSent} />}
+        <p>Modo: {LEVEL_LABELS[state.level]}</p>
+        {state.allowCustom && myself && <QuestionForm sent={myself.questionsSent} />}
       </section>
     );
   }
@@ -183,7 +185,7 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
       <h2>¡Se acabó! 🎉</h2>
       <GameSummary state={state} />
       <p className="muted">El host puede empezar otra partida</p>
-      {myself && <QuestionForm sent={myself.questionsSent} />}
+      {state.allowCustom && myself && <QuestionForm sent={myself.questionsSent} />}
     </section>
   );
 }

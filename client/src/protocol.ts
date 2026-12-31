@@ -17,6 +17,14 @@ export interface PublicPlayer {
   questionsSent: number;
 }
 
+export type Level = 'normal' | 'picante' | 'mezclado';
+
+export interface Settings {
+  level: Level;
+  /** Si los jugadores pueden escribir preguntas. */
+  allowCustom: boolean;
+}
+
 export interface Summary {
   ranking: { playerId: string; drinks: number; votes: number }[];
   titles: { emoji: string; title: string; detail: string; playerIds: string[] }[];
@@ -41,6 +49,8 @@ export interface RoomState {
   losers: string[];
   /** Preguntas de jugadores que todavía no salen. */
   customCount: number;
+  level: Level;
+  allowCustom: boolean;
   /** Solo viene cuando la partida terminó. */
   summary: Summary | null;
   /** Segundos que le quedan a la fase actual, o null si no hay cuenta regresiva. */
@@ -58,6 +68,7 @@ export interface ClientToServerEvents {
     data: { code: string; name: string; playerId?: string },
     ack: Ack<{ playerId: string }>,
   ) => void;
+  'host:settings': (data: Settings, ack: Ack) => void;
   'player:question': (data: { text: string }, ack: Ack) => void;
   'player:vote': (data: { targetId: string }, ack: Ack) => void;
 }

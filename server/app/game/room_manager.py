@@ -17,10 +17,11 @@ class RoomManager:
         total_rounds: int = 10,
         vote_seconds: float = VOTE_SECONDS,
         results_seconds: float = RESULTS_SECONDS,
+        spicy_questions: list[str] | None = None,
     ) -> None:
         self._questions = questions
         self._total_rounds = total_rounds
-        self._timing = {"vote_seconds": vote_seconds, "results_seconds": results_seconds}
+        self._timing = {"vote_seconds": vote_seconds, "results_seconds": results_seconds, "spicy_questions": spicy_questions}
         self._rooms: dict[str, Room] = {}
 
     def create(self) -> Room:

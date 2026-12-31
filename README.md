@@ -2,7 +2,7 @@
 
 Juego de fiesta multijugador: una pantalla principal crea la sala y los demás entran desde su celular con un código de 4 letras. Primer minijuego: **¿Quién es más probable que...?** Cada ronda da 10 segundos para votar y 5 para ver los resultados. El host también puede unirse como jugador desde la sala de espera.
 
-Antes de empezar, cada jugador puede escribir hasta 3 preguntas anónimas. Al final hay un resumen con quién tomó más, quién recibió más votos y varios títulos.
+El host elige el nivel (normal, picante o mezclado) y si las preguntas son aleatorias o del grupo. En modo "del grupo", cada jugador puede escribir hasta 3 preguntas anónimas. Al final hay un resumen con quién tomó más, quién recibió más votos y varios títulos.
 
 ## Stack
 

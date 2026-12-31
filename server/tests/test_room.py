@@ -198,3 +198,29 @@ def test_summary_counts_the_whole_game_and_resets():
     room.next()
     room.next()
     assert all(r["drinks"] == 0 for r in room.to_state()["summary"]["ranking"])
+
+
+@pytest.mark.parametrize("level, expected_spicy", [("normal", 0), ("picante", 4), ("mezclado", 2)])
+def test_level_decides_which_questions_come_out(level, expected_spicy):
+    room = Room("ABCD", [f"n{i}" for i in range(9)], 4, spicy_questions=[f"s{i}" for i in range(9)])
+    for i in range(3):
+        room.join(f"P{i}")
+    room.configure(level, False)
+    room.start()
+    seen = []
+    for _ in range(4):
+        seen.append(room.question)
+        room.next()
+        room.next()
+    assert sum(q.startswith("s") for q in seen) == expected_spicy
+    assert len(set(seen)) == 4
+
+
+def test_random_mode_rejects_player_questions():
+    room, (a, _, _) = make_room()
+    room.configure("normal", False)
+    with pytest.raises(GameError, match="aleatorias"):
+        room.add_question(a, "llore hoy")
+    room.start()
+    with pytest.raises(GameError, match="antes de empezar"):
+        room.configure("picante", True)

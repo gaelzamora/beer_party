@@ -106,6 +106,17 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
 
         return await handle(action)
 
+    async def host_settings(sid: str, data=None):
+        def action():
+            room = host_room(sid)
+            (level,) = _fields(data, "level")
+            if not isinstance(data.get("allowCustom"), bool):
+                raise GameError("Datos inválidos")
+            room.configure(level, data["allowCustom"])
+            return room, {}
+
+        return await handle(action)
+
     async def player_join(sid: str, data=None):
         try:
             code, name = _fields(data, "code", "name")
@@ -160,6 +171,7 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
         "host:create": host_create,
         "host:resume": host_resume,
         "host:start": host_start,
+        "host:settings": host_settings,
         "player:join": player_join,
         "player:vote": player_vote,
         "player:question": player_question,

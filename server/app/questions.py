@@ -1,6 +1,6 @@
-# Preguntas de "¿Quién es más probable que...?".
+# Preguntas de "¿Quién es más probable que...?", separadas por nivel.
 # En la versión 2 se pueden generar con un LLM según el nivel de la sala.
-QUESTIONS: list[str] = [
+NORMAL_QUESTIONS: list[str] = [
     'termine llorando antes de las 3 am',
     'le mande mensaje a su ex esta noche',
     'se quede dormido en la fiesta',
@@ -41,7 +41,10 @@ QUESTIONS: list[str] = [
     'tenga más de 10 mil fotos en el celular',
     'se rinda primero en un reto',
     'gane un reality show',
-    # Subidas de tono
+]
+
+# Para adultos.
+SPICY_QUESTIONS: list[str] = [
     'haya mandado una foto atrevida este mes',
     'tenga el historial más comprometedor',
     'se bese con alguien de esta sala antes de que acabe la noche',
@@ -77,4 +80,34 @@ QUESTIONS: list[str] = [
     'haya dicho el nombre equivocado en el peor momento',
     'le tire la onda a dos personas al mismo tiempo',
     'confiese un secreto sucio con dos shots encima',
+    'se haya besado con más de tres personas en una sola peda',
+    'tenga guardado el número de alguien solo para noches de soledad',
+    'haya mandado un mensaje caliente a la persona equivocada',
+    'acepte un reto de quitarse una prenda',
+    'dé el mejor beso de la sala',
+    'haya tenido algo con un compañero de trabajo',
+    'se ligue a su jefe o jefa',
+    'haya tenido una aventura de una noche en vacaciones',
+    'tenga chupetones que intenta esconder',
+    'haya fajado en el coche',
+    'haya fajado en el cine',
+    'diga que se va a dormir y se vaya a ver a alguien',
+    'tenga más historias de cama que contar',
+    'se haya escapado a media noche de casa de un ligue',
+    'tenga un juguete escondido en su cuarto',
+    'haya usado esposas o algo parecido',
+    'proponga jugar botella',
+    'se ofrezca de voluntario para el body shot',
+    'haya besado a alguien solo por un reto y le gustó',
+    'tenga fantasías con alguien que no debería',
+    'haya ligado con dos hermanos',
+    'le haya gustado la pareja de un amigo',
+    'se caliente con un simple mensaje',
+    'haya tenido sexting en plena junta o clase de la universidad',
+    'haya roto una cama',
+    'despierte al vecino con sus ruidos',
+    'tenga el peor historial de ligues',
+    'haya llamado a su ex para "solo platicar" y terminó quedándose',
+    'se anime a nadar sin ropa',
+    'conteste un "ven a mi casa" en menos de un minuto',
 ]

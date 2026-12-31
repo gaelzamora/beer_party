@@ -150,3 +150,16 @@ async def test_player_can_add_a_question(connect):
         while host.states[-1]["customCount"] != 1:
             await asyncio.sleep(0.01)
     assert not (await host.call("player:question", {"text": "sin ser jugador"}))["ok"]
+
+
+async def test_only_the_host_changes_the_mode(connect):
+    host, player = await connect(), await connect()
+    created = await host.call("host:create")
+    await player.call("player:join", {"code": created["code"], "name": "Ana"})
+    settings = {"level": "picante", "allowCustom": False}
+    assert not (await player.call("host:settings", settings))["ok"]
+    assert await host.call("host:settings", settings) == {"ok": True}
+    async with asyncio.timeout(2):
+        while player.states[-1]["level"] != "picante":
+            await asyncio.sleep(0.01)
+    assert not (await host.call("host:settings", {"level": "extremo", "allowCustom": True}))["ok"]
