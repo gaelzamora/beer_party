@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { CODE_LENGTH, MAX_NAME_LENGTH, type RoomState } from '../protocol';
 import { Countdown } from '../components/Countdown';
 import { ResultsChart } from '../components/ResultsChart';
+import { VoteButtons } from '../components/VoteButtons';
 import { playerName, socket, useOnConnect, useRoomState } from '../socket';
 
 const STORAGE_KEY = 'party:player';
@@ -127,12 +128,6 @@ function JoinForm({ onJoin, error }: { onJoin: (code: string, name: string) => v
 function PlayerView({ state, me, onError }: { state: RoomState; me: string; onError: (e: string | null) => void }) {
   const myself = state.players.find((p) => p.id === me);
 
-  const vote = async (targetId: string) => {
-    onError(null);
-    const res = await socket.emitWithAck('player:vote', { targetId });
-    if (!res.ok) onError(res.error);
-  };
-
   if (state.phase === 'lobby') {
     return (
       <section className="center">
@@ -157,14 +152,7 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
         <p className="muted">¿Quién es más probable que…</p>
         <h2>{state.question}?</h2>
         <Countdown state={state} />
-        <div className="stack">
-          {state.players.map((p) => (
-            <button key={p.id} className="vote" onClick={() => vote(p.id)}>
-              {p.name}
-              {p.id === me && ' (tú)'}
-            </button>
-          ))}
-        </div>
+        <VoteButtons state={state} me={me} onError={onError} />
       </section>
     );
   }

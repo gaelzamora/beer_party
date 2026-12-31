@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from app.game.room import GameError, Room
+from app.game.room import RESULTS_SECONDS, VOTE_SECONDS, GameError, Room
 
 
 def make_room(n=3, total_rounds=3):
@@ -123,9 +123,9 @@ def test_each_timed_phase_has_a_countdown():
     room, _ = make_room(total_rounds=1)
     assert room.to_state()["secondsLeft"] is None
     room.start()
-    assert 9 < room.to_state()["secondsLeft"] <= 10
+    assert VOTE_SECONDS - 1 < room.to_state()["secondsLeft"] <= VOTE_SECONDS
     room.next()
-    assert 9 < room.to_state()["secondsLeft"] <= 10
+    assert RESULTS_SECONDS - 1 < room.to_state()["secondsLeft"] <= RESULTS_SECONDS
     room.next()
     assert room.to_state()["secondsLeft"] is None
 

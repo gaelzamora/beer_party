@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class Session:
     code: str
-    role: str  # "host" | "player"
+    is_host: bool = False  # Una misma conexión puede ser host y jugador.
     player_id: str | None = None
 
 
@@ -66,20 +66,25 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
         await broadcast(room)
         return {"ok": True, **extra}
 
-    async def attach(sid: str, session: Session) -> None:
-        sessions[sid] = session
-        await sio.enter_room(sid, session.code)
+    async def attach(sid: str, code: str, *, is_host: bool = False, player_id: str | None = None) -> None:
+        """Suma un rol a la conexión sin quitarle el que ya tenía en esa sala."""
+        session = sessions.get(sid)
+        if not session or session.code != code:
+            session = sessions[sid] = Session(code)
+        session.is_host = session.is_host or is_host
+        session.player_id = player_id or session.player_id
+        await sio.enter_room(sid, code)
 
     def host_room(sid: str) -> Room:
         session = sessions.get(sid)
         room = rooms.get(session.code) if session else None
-        if not room or session.role != "host":
+        if not room or not session.is_host:
             raise GameError("No eres el host de una sala")
         return room
 
     async def host_create(sid: str, *_):
         room = rooms.create()
-        await attach(sid, Session(room.code, "host"))
+        await attach(sid, room.code, is_host=True)
         return await handle(lambda: (room, {"code": room.code, "hostKey": room.host_key}))
 
     async def host_resume(sid: str, data=None):
@@ -90,7 +95,7 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
         room = rooms.get(code)
         if not room or room.host_key != host_key:
             return {"ok": False, "error": "La sala ya no existe"}
-        await attach(sid, Session(room.code, "host"))
+        await attach(sid, room.code, is_host=True)
         return await handle(lambda: (room, {}))
 
     async def host_start(sid: str, *_):
@@ -111,14 +116,14 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
             player = room.join(name, player_id if isinstance(player_id, str) else None)
         except GameError as err:
             return {"ok": False, "error": str(err)}
-        await attach(sid, Session(room.code, "player", player.id))
+        await attach(sid, room.code, player_id=player.id)
         return await handle(lambda: (room, {"playerId": player.id}))
 
     async def player_vote(sid: str, data=None):
         def action():
             session = sessions.get(sid)
             room = rooms.get(session.code) if session else None
-            if not room or session.role != "player":
+            if not room or not session.player_id:
                 raise GameError("No estás en una sala")
             (target_id,) = _fields(data, "targetId")
             room.vote(session.player_id, target_id)
@@ -128,7 +133,7 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
 
     async def disconnect(sid: str, *_):
         session = sessions.pop(sid, None)
-        if not session or session.role != "player":
+        if not session or not session.player_id:
             return
         room = rooms.get(session.code)
         # Si el jugador ya volvió con otro socket, no lo marcamos desconectado.

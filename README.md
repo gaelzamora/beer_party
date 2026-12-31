@@ -1,6 +1,6 @@
 # Party Room 🍻
 
-Juego de fiesta multijugador: una pantalla principal crea la sala y los demás entran desde su celular con un código de 4 letras. Primer minijuego: **¿Quién es más probable que...?** Cada ronda da 10 segundos para votar y 10 para ver los resultados.
+Juego de fiesta multijugador: una pantalla principal crea la sala y los demás entran desde su celular con un código de 4 letras. Primer minijuego: **¿Quién es más probable que...?** Cada ronda da 10 segundos para votar y 5 para ver los resultados. El host también puede unirse como jugador desde la sala de espera.
 
 ## Stack
 

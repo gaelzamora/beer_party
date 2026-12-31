@@ -125,3 +125,17 @@ async def test_only_allowed_origins_can_connect(monkeypatch, connect_to):
             await socketio.AsyncClient(http_session=http).connect(
                 url, headers={"Origin": "https://otro.com"}, transports=["websocket"]
             )
+
+
+async def test_host_can_also_play(connect):
+    host = await connect()
+    created = await host.call("host:create")
+    me = await host.call("player:join", {"code": created["code"], "name": "Host"})
+    for i in range(2):
+        player = await connect()
+        await player.call("player:join", {"code": created["code"], "name": f"P{i}"})
+
+    # Sigue siendo host después de unirse, y también puede votar.
+    assert await host.call("host:start") == {"ok": True}
+    assert await host.call("player:vote", {"targetId": me["playerId"]}) == {"ok": True}
+    assert (await wait_for_phase(host, "results"))["losers"] == [me["playerId"]]

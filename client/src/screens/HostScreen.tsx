@@ -1,10 +1,13 @@
-import { useState } from 'react';
-import { MIN_PLAYERS, type RoomState } from '../protocol';
+import { useState, type FormEvent } from 'react';
+import { MAX_NAME_LENGTH, MIN_PLAYERS, type RoomState } from '../protocol';
 import { Countdown } from '../components/Countdown';
 import { ResultsChart } from '../components/ResultsChart';
+import { VoteButtons } from '../components/VoteButtons';
 import { playerName, socket, useOnConnect, useRoomState } from '../socket';
 
 const STORAGE_KEY = 'party:host';
+/** Datos del host cuando además juega. */
+const PLAYER_KEY = 'party:host-player';
 
 // Evita crear dos salas si el efecto corre dos veces (React StrictMode en desarrollo).
 let creating: Promise<void> | null = null;
@@ -24,10 +27,43 @@ async function createOrResume(onError: (msg: string) => void) {
   await creating;
 }
 
+/** Si el host estaba jugando en esta sala, vuelve a entrar. Devuelve su id de jugador. */
+async function rejoin(): Promise<string | null> {
+  const player = JSON.parse(sessionStorage.getItem(PLAYER_KEY) ?? 'null');
+  const room = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null');
+  if (!player || player.code !== room?.code) return null;
+  const res = await socket.emitWithAck('player:join', player);
+  if (!res.ok) return null;
+  sessionStorage.setItem(PLAYER_KEY, JSON.stringify({ ...player, playerId: res.playerId }));
+  return res.playerId;
+}
+
+// Igual que `creating`: evita dos reconexiones simultáneas.
+let connecting: Promise<string | null> | null = null;
+
+function connectHost(onError: (msg: string) => void) {
+  connecting ??= createOrResume(onError)
+    .then(rejoin)
+    .finally(() => {
+      connecting = null;
+    });
+  return connecting;
+}
+
 export function HostScreen() {
   const state = useRoomState();
   const [error, setError] = useState<string | null>(null);
-  const connected = useOnConnect(() => void createOrResume(setError));
+  const [me, setMe] = useState<string | null>(null);
+  const connected = useOnConnect(() => void connectHost(setError).then(setMe));
+
+  const join = async (name: string) => {
+    if (!state) return;
+    setError(null);
+    const res = await socket.emitWithAck('player:join', { code: state.code, name });
+    if (!res.ok) return setError(res.error);
+    sessionStorage.setItem(PLAYER_KEY, JSON.stringify({ code: state.code, name, playerId: res.playerId }));
+    setMe(res.playerId);
+  };
 
   const start = async () => {
     setError(null);
@@ -41,9 +77,9 @@ export function HostScreen() {
     <main className="host">
       {!connected && <div className="banner">Reconectando…</div>}
       {error && <div className="banner error">{error}</div>}
-      {state.phase === 'lobby' && <Lobby state={state} onStart={start} />}
-      {state.phase === 'voting' && <Voting state={state} />}
-      {state.phase === 'results' && <Results state={state} />}
+      {state.phase === 'lobby' && <Lobby state={state} me={me} onJoin={join} onStart={start} />}
+      {state.phase === 'voting' && <Voting state={state} me={me} onError={setError} />}
+      {state.phase === 'results' && <Results state={state} me={me} />}
       {state.phase === 'finished' && (
         <section className="center">
           <h1>¡Se acabó! 🎉</h1>
@@ -56,7 +92,35 @@ export function HostScreen() {
   );
 }
 
-function Lobby({ state, onStart }: { state: RoomState; onStart: () => void }) {
+interface LobbyProps {
+  state: RoomState;
+  me: string | null;
+  onJoin: (name: string) => void;
+  onStart: () => void;
+}
+
+function HostJoinForm({ onJoin }: { onJoin: (name: string) => void }) {
+  const [name, setName] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    onJoin(name);
+  };
+  return (
+    <form className="stack" onSubmit={submit}>
+      <input
+        placeholder="Tu nombre"
+        value={name}
+        maxLength={MAX_NAME_LENGTH}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <button className="secondary" disabled={!name.trim()}>
+        Yo también juego
+      </button>
+    </form>
+  );
+}
+
+function Lobby({ state, me, onJoin, onStart }: LobbyProps) {
   const joinUrl = `${window.location.origin}/play?code=${state.code}`;
   const online = state.players.filter((p) => p.connected);
   return (
@@ -70,6 +134,7 @@ function Lobby({ state, onStart }: { state: RoomState; onStart: () => void }) {
           <li key={p.id}>{p.name}</li>
         ))}
       </ul>
+      {!state.players.some((p) => p.id === me) && <HostJoinForm onJoin={onJoin} />}
       <button className="big" disabled={online.length < MIN_PLAYERS} onClick={onStart}>
         {online.length < MIN_PLAYERS
           ? `Faltan ${MIN_PLAYERS - online.length} jugadores`
@@ -79,7 +144,14 @@ function Lobby({ state, onStart }: { state: RoomState; onStart: () => void }) {
   );
 }
 
-function Voting({ state }: { state: RoomState }) {
+interface VotingProps {
+  state: RoomState;
+  me: string | null;
+  onError: (error: string | null) => void;
+}
+
+function Voting({ state, me, onError }: VotingProps) {
+  const myself = state.players.find((p) => p.id === me);
   const online = state.players.filter((p) => p.connected);
   const voted = online.filter((p) => p.hasVoted).length;
   return (
@@ -100,11 +172,12 @@ function Voting({ state }: { state: RoomState }) {
           </li>
         ))}
       </ul>
+      {myself && !myself.hasVoted && <VoteButtons state={state} me={myself.id} onError={onError} />}
     </section>
   );
 }
 
-function Results({ state }: { state: RoomState }) {
+function Results({ state, me }: { state: RoomState; me: string | null }) {
   const isLast = state.round >= state.totalRounds;
   return (
     <section className="center">
@@ -116,6 +189,7 @@ function Results({ state }: { state: RoomState }) {
       ) : (
         <h1>Nadie votó 🤷</h1>
       )}
+      {me && state.losers.includes(me) && <h2 className="drink">¡Te toca tomar! 🍺</h2>}
       <ResultsChart state={state} />
       <p className="muted">{isLast ? 'Termina en' : 'Siguiente pregunta en'}</p>
       <Countdown state={state} />
