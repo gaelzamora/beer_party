@@ -249,3 +249,37 @@ input {
     transform: scale(1.03);
   }
 }
+
+.titles {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  max-width: 48rem;
+}
+
+.titles li {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-radius: 0.75rem;
+  padding: 0.75rem 1rem;
+}
+
+.titles strong {
+  font-size: 1.4rem;
+  color: var(--accent-2);
+}
+
+.ranking {
+  border-collapse: collapse;
+  width: min(100%, 28rem);
+}
+
+.ranking th,
+.ranking td {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--panel);
+}

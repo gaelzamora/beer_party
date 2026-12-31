@@ -116,7 +116,7 @@ def test_public_state_hides_secrets():
     room.vote(a, b)
     state = room.to_state()
     assert room.host_key not in json.dumps(state)
-    assert state["players"][0] == {"id": a, "name": "P0", "connected": True, "hasVoted": True}
+    assert state["players"][0] == {"id": a, "name": "P0", "connected": True, "hasVoted": True, "questionsSent": 0}
 
 
 def test_each_timed_phase_has_a_countdown():
@@ -139,3 +139,62 @@ def test_questions_do_not_repeat_across_games():
         room.next()
         room.next()
     assert sorted(seen) == ["q1", "q2", "q3"]
+
+
+def test_player_questions_show_up_in_the_next_game():
+    room, (a, b, _) = make_room(total_rounds=3)
+    room.add_question(a, "  ¿Quién es más probable que   llore hoy? ")
+    room.add_question(b, "pierda los zapatos")
+    assert room.to_state()["customCount"] == 2
+    room.start()
+    seen = []
+    for _ in range(3):
+        seen.append(room.question)
+        room.next()
+        room.next()
+    assert {"llore hoy", "pierda los zapatos"} <= set(seen)
+    assert room.to_state()["customCount"] == 0
+
+
+def test_question_limits():
+    room, (a, b, _) = make_room()
+    for bad in ["ab", "x" * 101]:
+        with pytest.raises(GameError):
+            room.add_question(a, bad)
+    for i in range(3):
+        room.add_question(a, f"pregunta {i}")
+    with pytest.raises(GameError, match="Máximo 3"):
+        room.add_question(a, "una más")
+    with pytest.raises(GameError, match="ya está"):
+        room.add_question(b, "PREGUNTA 0")
+    room.start()
+    with pytest.raises(GameError, match="antes de empezar"):
+        room.add_question(b, "tarde")
+
+
+def test_summary_counts_the_whole_game_and_resets():
+    room, (a, b, c) = make_room(total_rounds=2)
+    room.start()
+    assert room.to_state()["summary"] is None
+    for voter, target in [(a, b), (b, b), (c, a)]:
+        room.vote(voter, target)
+    room.next()  # ronda 2
+    room.vote(a, b)
+    room.next()  # se acaba el tiempo: b y c no votaron
+    room.next()  # fin
+
+    summary = room.to_state()["summary"]
+    assert summary["ranking"][0] == {"playerId": b, "drinks": 2, "votes": 3}
+    titles = {t["title"]: t["playerIds"] for t in summary["titles"]}
+    assert titles["Alma del desmadre"] == [b]
+    assert titles["Narcisista"] == [b]
+    assert titles["Lee mentes"] == [a]
+    assert titles["Se quedó dormido"] == [b, c]
+    assert titles["El santo de la noche"] == [c]
+
+    room.start()
+    room.next()
+    room.next()
+    room.next()
+    room.next()
+    assert all(r["drinks"] == 0 for r in room.to_state()["summary"]["ranking"])

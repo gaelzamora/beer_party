@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { MAX_NAME_LENGTH, MIN_PLAYERS, type RoomState } from '../protocol';
 import { Countdown } from '../components/Countdown';
+import { GameSummary } from '../components/GameSummary';
+import { QuestionForm } from '../components/QuestionForm';
 import { ResultsChart } from '../components/ResultsChart';
 import { VoteButtons } from '../components/VoteButtons';
 import { playerName, socket, useOnConnect, useRoomState } from '../socket';
@@ -83,6 +85,8 @@ export function HostScreen() {
       {state.phase === 'finished' && (
         <section className="center">
           <h1>¡Se acabó! 🎉</h1>
+          <GameSummary state={state} />
+          {state.players.map((p) => p.id === me && <QuestionForm key={p.id} sent={p.questionsSent} />)}
           <button className="big" onClick={start}>
             Jugar otra vez
           </button>
@@ -135,6 +139,8 @@ function Lobby({ state, me, onJoin, onStart }: LobbyProps) {
         ))}
       </ul>
       {!state.players.some((p) => p.id === me) && <HostJoinForm onJoin={onJoin} />}
+      {state.players.map((p) => p.id === me && <QuestionForm key={p.id} sent={p.questionsSent} />)}
+      {state.customCount > 0 && <p className="muted">Preguntas del grupo listas: {state.customCount}</p>}
       <button className="big" disabled={online.length < MIN_PLAYERS} onClick={onStart}>
         {online.length < MIN_PLAYERS
           ? `Faltan ${MIN_PLAYERS - online.length} jugadores`

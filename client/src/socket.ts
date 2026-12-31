@@ -4,9 +4,6 @@ import type { ClientToServerEvents, RoomState, ServerToClientEvents } from './pr
 
 export type GameSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
-// Una sola conexión para toda la app. Socket.IO reconecta solo si se cae.
-// VITE_SERVER_URL apunta al backend cuando vive en otro dominio (producción).
-// Sin ella se usa el mismo origen, que en desarrollo pasa por el proxy de Vite.
 const serverUrl: string | undefined = import.meta.env.VITE_SERVER_URL;
 export const socket: GameSocket = serverUrl ? io(serverUrl) : io();
 
@@ -22,10 +19,6 @@ export function useRoomState(): RoomState | null {
   return state;
 }
 
-/**
- * Ejecuta `onConnect` en la primera conexión y en cada reconexión
- * (por ejemplo, cuando el celular se bloquea y vuelve). Devuelve si hay conexión.
- */
 export function useOnConnect(onConnect: () => void): boolean {
   const [connected, setConnected] = useState(socket.connected);
   const callback = useRef(onConnect);

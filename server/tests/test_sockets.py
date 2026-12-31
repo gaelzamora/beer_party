@@ -139,3 +139,14 @@ async def test_host_can_also_play(connect):
     assert await host.call("host:start") == {"ok": True}
     assert await host.call("player:vote", {"targetId": me["playerId"]}) == {"ok": True}
     assert (await wait_for_phase(host, "results"))["losers"] == [me["playerId"]]
+
+
+async def test_player_can_add_a_question(connect):
+    host, player = await connect(), await connect()
+    created = await host.call("host:create")
+    await player.call("player:join", {"code": created["code"], "name": "Ana"})
+    assert await player.call("player:question", {"text": "se duerma primero"}) == {"ok": True}
+    async with asyncio.timeout(2):
+        while host.states[-1]["customCount"] != 1:
+            await asyncio.sleep(0.01)
+    assert not (await host.call("player:question", {"text": "sin ser jugador"}))["ok"]

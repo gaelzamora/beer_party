@@ -131,6 +131,18 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
 
         return await handle(action)
 
+    async def player_question(sid: str, data=None):
+        def action():
+            session = sessions.get(sid)
+            room = rooms.get(session.code) if session else None
+            if not room or not session.player_id:
+                raise GameError("No estás en una sala")
+            (text,) = _fields(data, "text")
+            room.add_question(session.player_id, text)
+            return room, {}
+
+        return await handle(action)
+
     async def disconnect(sid: str, *_):
         session = sessions.pop(sid, None)
         if not session or not session.player_id:
@@ -150,6 +162,7 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
         "host:start": host_start,
         "player:join": player_join,
         "player:vote": player_vote,
+        "player:question": player_question,
         "disconnect": disconnect,
     }.items():
         sio.on(event, handler)

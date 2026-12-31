@@ -5,6 +5,7 @@ Fases: lobby -> voting -> results -> voting -> ... -> finished -> (start) voting
 """
 
 import random
+import re
 import secrets
 import time
 from collections import Counter
@@ -16,6 +17,9 @@ MAX_PLAYERS = 12
 MAX_NAME_LENGTH = 16
 VOTE_SECONDS = 10
 RESULTS_SECONDS = 5
+MAX_QUESTIONS_PER_PLAYER = 3
+MAX_QUESTION_LENGTH = 100
+MAX_CUSTOM_QUESTIONS = 50
 
 
 class GameError(Exception):
@@ -27,6 +31,13 @@ class Player:
     id: str
     name: str
     connected: bool = True
+    questions_sent: int = 0  # Preguntas propias enviadas para la siguiente partida.
+    # Estadísticas de la partida en curso.
+    drinks: int = 0
+    votes_received: int = 0
+    self_votes: int = 0
+    majority_votes: int = 0  # Veces que votó por quien terminó tomando.
+    missed_votes: int = 0
 
 
 def _shuffled(items: list[str]) -> list[str]:
@@ -62,6 +73,8 @@ class Room:
         self.losers: list[str] = []
         self._questions = list(questions)
         self._deck: list[str] = []
+        self._custom: list[str] = []  # Preguntas de los jugadores que aún no salen.
+        self._game_questions: list[str] = []
         self._shuffle = shuffle
 
     def join(self, raw_name: str, player_id: str | None = None) -> Player:
@@ -111,9 +124,37 @@ class Room:
             raise GameError("La partida ya está en curso")
         if sum(p.connected for p in self.players.values()) < MIN_PLAYERS:
             raise GameError(f"Se necesitan al menos {MIN_PLAYERS} jugadores")
-        # El mazo se conserva entre partidas para no repetir preguntas.
         self.round = 0
+        self._game_questions = self._pick_questions()
+        for player in self.players.values():
+            player.questions_sent = 0
+            player.drinks = player.votes_received = player.self_votes = 0
+            player.majority_votes = player.missed_votes = 0
         self._next_round()
+
+    def add_question(self, player_id: str, raw_text: str) -> None:
+        self._touch()
+        if self.phase not in ("lobby", "finished"):
+            raise GameError("Solo puedes agregar preguntas antes de empezar")
+        player = self.players.get(player_id)
+        if not player:
+            raise GameError("No estás en esta sala")
+        # La pantalla ya muestra el inicio de la frase: lo quitamos si lo repiten.
+        text = " ".join(raw_text.split())
+        text = re.sub(r"^¿?\s*qui[eé]n es m[aá]s probable que\s*", "", text, flags=re.IGNORECASE)
+        text = text.strip("¿?. ")
+        if len(text) < 3:
+            raise GameError("La pregunta es muy corta")
+        if len(text) > MAX_QUESTION_LENGTH:
+            raise GameError(f"La pregunta puede tener máximo {MAX_QUESTION_LENGTH} caracteres")
+        if player.questions_sent >= MAX_QUESTIONS_PER_PLAYER:
+            raise GameError(f"Máximo {MAX_QUESTIONS_PER_PLAYER} preguntas por persona")
+        if len(self._custom) >= MAX_CUSTOM_QUESTIONS:
+            raise GameError("Ya hay demasiadas preguntas en espera")
+        if any(q.casefold() == text.casefold() for q in self._custom):
+            raise GameError("Esa pregunta ya está")
+        self._custom.append(text)
+        player.questions_sent += 1
 
     def vote(self, voter_id: str, target_id: str) -> None:
         self._touch()
@@ -155,6 +196,7 @@ class Room:
                     "name": p.name,
                     "connected": p.connected,
                     "hasVoted": p.id in self.votes,
+                    "questionsSent": p.questions_sent,
                 }
                 for p in self.players.values()
             ],
@@ -163,15 +205,57 @@ class Room:
             "question": self.question,
             "results": self.results,
             "losers": self.losers,
+            # Solo la cantidad: las preguntas son anónimas y sorpresa.
+            "customCount": len(self._custom),
+            "summary": self._summary() if self.phase == "finished" else None,
             # Segundos restantes y no una hora fija: el reloj de cada celular puede estar mal.
             "secondsLeft": None if self.deadline is None else max(0.0, self.deadline - time.monotonic()),
         }
 
+    def _pick_questions(self) -> list[str]:
+        """Las de los jugadores entran primero; el resto sale del mazo, que se conserva entre partidas."""
+        custom = self._shuffle(self._custom)[: self.total_rounds]
+        for question in custom:
+            self._custom.remove(question)
+        picked = list(custom)
+        while len(picked) < self.total_rounds:
+            if not self._deck:
+                self._deck = self._shuffle(self._questions)
+            picked.append(self._deck.pop())
+        return self._shuffle(picked)
+
+    def _summary(self) -> dict:
+        players = list(self.players.values())
+
+        def title(emoji: str, name: str, stat: str, detail: str) -> dict | None:
+            best = max((getattr(p, stat) for p in players), default=0)
+            if best == 0:
+                return None
+            winners = [p.id for p in players if getattr(p, stat) == best]
+            return {"emoji": emoji, "title": name, "playerIds": winners, "detail": detail.format(best)}
+
+        titles = [
+            title("🔥", "Alma del desmadre", "votes_received", "Votos recibidos: {}"),
+            title("🪞", "Narcisista", "self_votes", "Veces que votó por sí mismo: {}"),
+            title("🔮", "Lee mentes", "majority_votes", "Veces que le atinó a quién tomaba: {}"),
+            title("😴", "Se quedó dormido", "missed_votes", "Rondas sin votar: {}"),
+        ]
+        # El santo solo tiene sentido si no todos recibieron los mismos votos.
+        fewest = min((p.votes_received for p in players), default=0)
+        if any(p.votes_received != fewest for p in players):
+            saints = [p.id for p in players if p.votes_received == fewest]
+            titles.append(
+                {"emoji": "😇", "title": "El santo de la noche", "playerIds": saints, "detail": f"Votos recibidos: {fewest}"}
+            )
+        ranking = sorted(players, key=lambda p: (-p.drinks, -p.votes_received))
+        return {
+            "ranking": [{"playerId": p.id, "drinks": p.drinks, "votes": p.votes_received} for p in ranking],
+            "titles": [t for t in titles if t],
+        }
+
     def _next_round(self) -> None:
-        if not self._deck:
-            self._deck = self._shuffle(self._questions)
         self.round += 1
-        self.question = self._deck.pop()
+        self.question = self._game_questions.pop(0)
         self.votes.clear()
         self.results = None
         self.losers = []
@@ -183,6 +267,16 @@ class Room:
         self.results = [{"playerId": pid, "votes": n} for pid, n in ranking]
         # Empates: toman todos los que tengan el máximo.
         self.losers = [pid for pid, n in ranking if n == ranking[0][1]]
+        for player in self.players.values():
+            target = self.votes.get(player.id)
+            if target is None:
+                player.missed_votes += 1
+                continue
+            self.players[target].votes_received += 1
+            player.self_votes += target == player.id
+            player.majority_votes += target in self.losers
+        for loser in self.losers:
+            self.players[loser].drinks += 1
         self.phase = "results"
         self.deadline = time.monotonic() + self._results_seconds
 

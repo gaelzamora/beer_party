@@ -4,6 +4,8 @@ export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 12;
 export const MAX_NAME_LENGTH = 16;
 export const CODE_LENGTH = 4;
+export const MAX_QUESTIONS_PER_PLAYER = 3;
+export const MAX_QUESTION_LENGTH = 100;
 
 export type Phase = 'lobby' | 'voting' | 'results' | 'finished';
 
@@ -12,6 +14,12 @@ export interface PublicPlayer {
   name: string;
   connected: boolean;
   hasVoted: boolean;
+  questionsSent: number;
+}
+
+export interface Summary {
+  ranking: { playerId: string; drinks: number; votes: number }[];
+  titles: { emoji: string; title: string; detail: string; playerIds: string[] }[];
 }
 
 export interface VoteResult {
@@ -31,6 +39,10 @@ export interface RoomState {
   results: VoteResult[] | null;
   /** IDs de los jugadores más votados: les toca tomar. */
   losers: string[];
+  /** Preguntas de jugadores que todavía no salen. */
+  customCount: number;
+  /** Solo viene cuando la partida terminó. */
+  summary: Summary | null;
   /** Segundos que le quedan a la fase actual, o null si no hay cuenta regresiva. */
   secondsLeft: number | null;
 }
@@ -46,6 +58,7 @@ export interface ClientToServerEvents {
     data: { code: string; name: string; playerId?: string },
     ack: Ack<{ playerId: string }>,
   ) => void;
+  'player:question': (data: { text: string }, ack: Ack) => void;
   'player:vote': (data: { targetId: string }, ack: Ack) => void;
 }
 
