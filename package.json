@@ -1,0 +1,20 @@
+{
+  "name": "party-room",
+  "private": true,
+  "workspaces": [
+    "client"
+  ],
+  "scripts": {
+    "setup": "npm install && python3 -m venv server/.venv && server/.venv/bin/pip install -r server/requirements-dev.txt",
+    "dev": "concurrently -n server,client -c blue,magenta \"npm run dev:server\" \"npm run dev -w client\"",
+    "dev:server": "cd server && .venv/bin/uvicorn app.main:app --reload --port 3001",
+    "build": "npm run build -w client",
+    "start": "cd server && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-3001}",
+    "test": "cd server && .venv/bin/pytest",
+    "typecheck": "npm run typecheck -w client"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.0",
+    "typescript": "^5.9.0"
+  }
+}

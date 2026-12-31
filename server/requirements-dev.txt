@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest>=8
+pytest-asyncio>=0.25
+# Lo usa el cliente de Socket.IO en los tests.
+aiohttp>=3.11

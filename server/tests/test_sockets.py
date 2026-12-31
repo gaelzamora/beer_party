@@ -1,0 +1,116 @@
+"""Flujo completo contra un servidor real en un puerto libre."""
+
+import asyncio
+
+import aiohttp
+import pytest
+import socketio
+import uvicorn
+
+from app.main import create_app
+
+
+@pytest.fixture
+async def connect_to():
+    """Levanta un servidor al llamarlo y devuelve su URL."""
+    running = []
+
+    async def _start():
+        server = uvicorn.Server(
+            uvicorn.Config(create_app(total_rounds=1), port=0, log_level="warning")
+        )
+        running.append((server, asyncio.create_task(server.serve())))
+        while not server.started:
+            await asyncio.sleep(0.01)
+        return f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+
+    yield _start
+
+    for server, task in running:
+        server.should_exit = True
+        await task
+
+
+@pytest.fixture
+async def connect(connect_to):
+    url = await connect_to()
+    clients = []
+
+    async def _connect():
+        client = socketio.AsyncClient()
+        client.states = []
+        client.on("room:state", client.states.append)
+        await client.connect(url, transports=["websocket"])
+        clients.append(client)
+        return client
+
+    yield _connect
+
+    for client in clients:
+        await client.disconnect()
+
+
+async def wait_for_phase(client, phase):
+    async with asyncio.timeout(2):
+        while not (client.states and client.states[-1]["phase"] == phase):
+            await asyncio.sleep(0.01)
+    return client.states[-1]
+
+
+async def test_full_round(connect):
+    host = await connect()
+    created = await host.call("host:create")
+    players = [await connect() for _ in range(3)]
+    ids = []
+    for i, p in enumerate(players):
+        res = await p.call("player:join", {"code": created["code"].lower(), "name": f"P{i}"})
+        ids.append(res["playerId"])
+
+    assert await host.call("host:start") == {"ok": True}
+    assert (await wait_for_phase(host, "voting"))["question"]
+
+    for player, target in zip(players, [ids[2], ids[2], ids[0]]):
+        assert await player.call("player:vote", {"targetId": target}) == {"ok": True}
+    assert (await wait_for_phase(host, "results"))["losers"] == [ids[2]]
+
+    await host.call("host:next")
+    await wait_for_phase(host, "finished")
+
+
+async def test_player_cannot_use_host_actions(connect):
+    host, player = await connect(), await connect()
+    created = await host.call("host:create")
+    await player.call("player:join", {"code": created["code"], "name": "Tramposo"})
+    res = await player.call("host:start")
+    assert res == {"ok": False, "error": "No eres el host de una sala"}
+
+
+async def test_rejects_unknown_code_and_bad_payload(connect):
+    player = await connect()
+    assert not (await player.call("player:join", {"code": "ZZZZ", "name": "Ana"}))["ok"]
+    res = await player.call("player:join", {"code": 123})
+    assert res == {"ok": False, "error": "Datos inválidos"}
+
+
+async def test_host_can_resume_with_key(connect):
+    host = await connect()
+    created = await host.call("host:create")
+    await host.disconnect()
+    again = await connect()
+    bad = await again.call("host:resume", {"code": created["code"], "hostKey": "malo"})
+    assert not bad["ok"]
+    good = {"code": created["code"], "hostKey": created["hostKey"]}
+    assert await again.call("host:resume", good) == {"ok": True}
+
+
+async def test_only_allowed_origins_can_connect(monkeypatch, connect_to):
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://fiesta.vercel.app/")
+    url = await connect_to()
+    async with aiohttp.ClientSession() as http:
+        client = socketio.AsyncClient(http_session=http)
+        await client.connect(url, headers={"Origin": "https://fiesta.vercel.app"}, transports=["websocket"])
+        await client.disconnect()
+        with pytest.raises(socketio.exceptions.ConnectionError):
+            await socketio.AsyncClient(http_session=http).connect(
+                url, headers={"Origin": "https://otro.com"}, transports=["websocket"]
+            )

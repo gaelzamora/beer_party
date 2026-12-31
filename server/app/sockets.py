@@ -1,0 +1,136 @@
+"""Eventos de Socket.IO. Cada handler devuelve el ack: {"ok": True, ...} o {"ok": False, "error"}."""
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import socketio
+
+from .game.room import GameError, Room
+from .game.room_manager import RoomManager
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class Session:
+    code: str
+    role: str  # "host" | "player"
+    player_id: str | None = None
+
+
+def _fields(data: object, *names: str) -> list[str]:
+    """Valida en la frontera que el payload traiga estos campos como texto."""
+    if not isinstance(data, dict) or not all(isinstance(data.get(n), str) for n in names):
+        raise GameError("Datos inválidos")
+    return [data[n] for n in names]
+
+
+def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
+    sessions: dict[str, Session] = {}
+
+    async def broadcast(room: Room) -> None:
+        await sio.emit("room:state", room.to_state(), room=room.code)
+
+    async def handle(action: Callable[[], tuple[Room, dict]]) -> dict:
+        try:
+            room, extra = action()
+        except GameError as err:
+            return {"ok": False, "error": str(err)}
+        except Exception:
+            logger.exception("Error en un evento")
+            return {"ok": False, "error": "Error inesperado"}
+        await broadcast(room)
+        return {"ok": True, **extra}
+
+    async def attach(sid: str, session: Session) -> None:
+        sessions[sid] = session
+        await sio.enter_room(sid, session.code)
+
+    def host_room(sid: str) -> Room:
+        session = sessions.get(sid)
+        room = rooms.get(session.code) if session else None
+        if not room or session.role != "host":
+            raise GameError("No eres el host de una sala")
+        return room
+
+    async def host_create(sid: str, *_):
+        room = rooms.create()
+        await attach(sid, Session(room.code, "host"))
+        return await handle(lambda: (room, {"code": room.code, "hostKey": room.host_key}))
+
+    async def host_resume(sid: str, data=None):
+        try:
+            code, host_key = _fields(data, "code", "hostKey")
+        except GameError as err:
+            return {"ok": False, "error": str(err)}
+        room = rooms.get(code)
+        if not room or room.host_key != host_key:
+            return {"ok": False, "error": "La sala ya no existe"}
+        await attach(sid, Session(room.code, "host"))
+        return await handle(lambda: (room, {}))
+
+    async def host_start(sid: str, *_):
+        def action():
+            room = host_room(sid)
+            room.start()
+            return room, {}
+
+        return await handle(action)
+
+    async def host_next(sid: str, *_):
+        def action():
+            room = host_room(sid)
+            room.next()
+            return room, {}
+
+        return await handle(action)
+
+    async def player_join(sid: str, data=None):
+        try:
+            code, name = _fields(data, "code", "name")
+            room = rooms.get(code)
+            if not room:
+                raise GameError("No existe una sala con ese código")
+            player_id = data.get("playerId")
+            player = room.join(name, player_id if isinstance(player_id, str) else None)
+        except GameError as err:
+            return {"ok": False, "error": str(err)}
+        await attach(sid, Session(room.code, "player", player.id))
+        return await handle(lambda: (room, {"playerId": player.id}))
+
+    async def player_vote(sid: str, data=None):
+        def action():
+            session = sessions.get(sid)
+            room = rooms.get(session.code) if session else None
+            if not room or session.role != "player":
+                raise GameError("No estás en una sala")
+            (target_id,) = _fields(data, "targetId")
+            room.vote(session.player_id, target_id)
+            return room, {}
+
+        return await handle(action)
+
+    async def disconnect(sid: str, *_):
+        session = sessions.pop(sid, None)
+        if not session or session.role != "player":
+            return
+        room = rooms.get(session.code)
+        # Si el jugador ya volvió con otro socket, no lo marcamos desconectado.
+        if not room or any(
+            s.code == session.code and s.player_id == session.player_id for s in sessions.values()
+        ):
+            return
+        room.disconnect(session.player_id)
+        await broadcast(room)
+
+    for event, handler in {
+        "host:create": host_create,
+        "host:resume": host_resume,
+        "host:start": host_start,
+        "host:next": host_next,
+        "player:join": player_join,
+        "player:vote": player_vote,
+        "disconnect": disconnect,
+    }.items():
+        sio.on(event, handler)
