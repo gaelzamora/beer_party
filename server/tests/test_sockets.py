@@ -15,9 +15,9 @@ async def connect_to():
     """Levanta un servidor al llamarlo y devuelve su URL."""
     running = []
 
-    async def _start():
+    async def _start(**options):
         server = uvicorn.Server(
-            uvicorn.Config(create_app(total_rounds=1), port=0, log_level="warning")
+            uvicorn.Config(create_app(total_rounds=1, **options), port=0, log_level="warning")
         )
         running.append((server, asyncio.create_task(server.serve())))
         while not server.started:
@@ -33,7 +33,7 @@ async def connect_to():
 
 @pytest.fixture
 async def connect(connect_to):
-    url = await connect_to()
+    url = await connect_to(vote_seconds=1, results_seconds=0.2)
     clients = []
 
     async def _connect():
@@ -73,7 +73,18 @@ async def test_full_round(connect):
         assert await player.call("player:vote", {"targetId": target}) == {"ok": True}
     assert (await wait_for_phase(host, "results"))["losers"] == [ids[2]]
 
-    await host.call("host:next")
+    # Sin que nadie toque nada, la partida avanza sola.
+    await wait_for_phase(host, "finished")
+
+
+async def test_time_runs_out_without_votes(connect):
+    host = await connect()
+    created = await host.call("host:create")
+    for i in range(3):
+        player = await connect()
+        await player.call("player:join", {"code": created["code"], "name": f"P{i}"})
+    await host.call("host:start")
+    assert (await wait_for_phase(host, "results"))["losers"] == []
     await wait_for_phase(host, "finished")
 
 

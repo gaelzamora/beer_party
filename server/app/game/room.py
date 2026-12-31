@@ -14,6 +14,8 @@ from dataclasses import dataclass
 MIN_PLAYERS = 3
 MAX_PLAYERS = 12
 MAX_NAME_LENGTH = 16
+VOTE_SECONDS = 10
+RESULTS_SECONDS = 10
 
 
 class GameError(Exception):
@@ -38,6 +40,8 @@ class Room:
         questions: list[str],
         total_rounds: int = 10,
         shuffle: Callable[[list[str]], list[str]] = _shuffled,
+        vote_seconds: float = VOTE_SECONDS,
+        results_seconds: float = RESULTS_SECONDS,
     ) -> None:
         if not questions:
             raise ValueError("Se necesita al menos una pregunta")
@@ -46,6 +50,10 @@ class Room:
         self.last_activity = time.monotonic()
         self.phase = "lobby"
         self.players: dict[str, Player] = {}
+        # Cuándo termina la fase actual (reloj monotónico). None si no hay cuenta regresiva.
+        self.deadline: float | None = None
+        self._vote_seconds = vote_seconds
+        self._results_seconds = results_seconds
         self.round = 0
         self.total_rounds = total_rounds
         self.question: str | None = None
@@ -103,8 +111,8 @@ class Room:
             raise GameError("La partida ya está en curso")
         if sum(p.connected for p in self.players.values()) < MIN_PLAYERS:
             raise GameError(f"Se necesitan al menos {MIN_PLAYERS} jugadores")
+        # El mazo se conserva entre partidas para no repetir preguntas.
         self.round = 0
-        self._deck = self._shuffle(self._questions)
         self._next_round()
 
     def vote(self, voter_id: str, target_id: str) -> None:
@@ -123,13 +131,14 @@ class Room:
             self._close_voting()
 
     def next(self) -> None:
-        """Acción del host: cierra la votación o avanza a la siguiente ronda."""
+        """Termina la fase actual: se llama cuando se acaba el tiempo."""
         self._touch()
         if self.phase == "voting":
             self._close_voting()
         elif self.phase == "results":
             if self.round >= self.total_rounds:
                 self.phase = "finished"
+                self.deadline = None
             else:
                 self._next_round()
         else:
@@ -154,6 +163,8 @@ class Room:
             "question": self.question,
             "results": self.results,
             "losers": self.losers,
+            # Segundos restantes y no una hora fija: el reloj de cada celular puede estar mal.
+            "secondsLeft": None if self.deadline is None else max(0.0, self.deadline - time.monotonic()),
         }
 
     def _next_round(self) -> None:
@@ -165,6 +176,7 @@ class Room:
         self.results = None
         self.losers = []
         self.phase = "voting"
+        self.deadline = time.monotonic() + self._vote_seconds
 
     def _close_voting(self) -> None:
         ranking = Counter(self.votes.values()).most_common()
@@ -172,6 +184,7 @@ class Room:
         # Empates: toman todos los que tengan el máximo.
         self.losers = [pid for pid, n in ranking if n == ranking[0][1]]
         self.phase = "results"
+        self.deadline = time.monotonic() + self._results_seconds
 
     def _all_connected_voted(self) -> bool:
         connected = [p for p in self.players.values() if p.connected]

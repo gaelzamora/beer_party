@@ -117,3 +117,25 @@ def test_public_state_hides_secrets():
     state = room.to_state()
     assert room.host_key not in json.dumps(state)
     assert state["players"][0] == {"id": a, "name": "P0", "connected": True, "hasVoted": True}
+
+
+def test_each_timed_phase_has_a_countdown():
+    room, _ = make_room(total_rounds=1)
+    assert room.to_state()["secondsLeft"] is None
+    room.start()
+    assert 9 < room.to_state()["secondsLeft"] <= 10
+    room.next()
+    assert 9 < room.to_state()["secondsLeft"] <= 10
+    room.next()
+    assert room.to_state()["secondsLeft"] is None
+
+
+def test_questions_do_not_repeat_across_games():
+    room, _ = make_room(total_rounds=1)
+    seen = []
+    for _ in range(3):
+        room.start()
+        seen.append(room.question)
+        room.next()
+        room.next()
+    assert sorted(seen) == ["q1", "q2", "q3"]

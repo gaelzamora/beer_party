@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { CODE_LENGTH, MAX_NAME_LENGTH, type RoomState } from '../protocol';
+import { Countdown } from '../components/Countdown';
+import { ResultsChart } from '../components/ResultsChart';
 import { playerName, socket, useOnConnect, useRoomState } from '../socket';
 
 const STORAGE_KEY = 'party:player';
@@ -145,6 +147,7 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
       return (
         <section className="center">
           <h2>Voto enviado ✅</h2>
+          <Countdown state={state} />
           <p className="muted">Esperando a los demás…</p>
         </section>
       );
@@ -153,6 +156,7 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
       <section className="center">
         <p className="muted">¿Quién es más probable que…</p>
         <h2>{state.question}?</h2>
+        <Countdown state={state} />
         <div className="stack">
           {state.players.map((p) => (
             <button key={p.id} className="vote" onClick={() => vote(p.id)}>
@@ -168,15 +172,17 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
   if (state.phase === 'results') {
     const iLost = state.losers.includes(me);
     return (
-      <section className={`center ${iLost ? 'drink' : ''}`}>
+      <section className="center">
         {iLost ? (
-          <h1>¡Te toca tomar! 🍺</h1>
+          <h1 className="drink">¡Te toca tomar! 🍺</h1>
         ) : state.losers.length > 0 ? (
           <h2>Le toca a {state.losers.map((id) => playerName(state, id)).join(' y ')} 😈</h2>
         ) : (
           <h2>Nadie votó 🤷</h2>
         )}
-        <p className="muted">Mira la pantalla principal</p>
+        <p className="muted">¿Quién es más probable que {state.question}?</p>
+        <ResultsChart state={state} />
+        <Countdown state={state} />
       </section>
     );
   }

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { MIN_PLAYERS, type RoomState } from '../protocol';
+import { Countdown } from '../components/Countdown';
+import { ResultsChart } from '../components/ResultsChart';
 import { playerName, socket, useOnConnect, useRoomState } from '../socket';
 
 const STORAGE_KEY = 'party:host';
@@ -27,9 +29,9 @@ export function HostScreen() {
   const [error, setError] = useState<string | null>(null);
   const connected = useOnConnect(() => void createOrResume(setError));
 
-  const send = async (event: 'host:start' | 'host:next') => {
+  const start = async () => {
     setError(null);
-    const res = await socket.emitWithAck(event);
+    const res = await socket.emitWithAck('host:start');
     if (!res.ok) setError(res.error);
   };
 
@@ -39,13 +41,13 @@ export function HostScreen() {
     <main className="host">
       {!connected && <div className="banner">Reconectando…</div>}
       {error && <div className="banner error">{error}</div>}
-      {state.phase === 'lobby' && <Lobby state={state} onStart={() => send('host:start')} />}
-      {state.phase === 'voting' && <Voting state={state} onClose={() => send('host:next')} />}
-      {state.phase === 'results' && <Results state={state} onNext={() => send('host:next')} />}
+      {state.phase === 'lobby' && <Lobby state={state} onStart={start} />}
+      {state.phase === 'voting' && <Voting state={state} />}
+      {state.phase === 'results' && <Results state={state} />}
       {state.phase === 'finished' && (
         <section className="center">
           <h1>¡Se acabó! 🎉</h1>
-          <button className="big" onClick={() => send('host:start')}>
+          <button className="big" onClick={start}>
             Jugar otra vez
           </button>
         </section>
@@ -77,7 +79,7 @@ function Lobby({ state, onStart }: { state: RoomState; onStart: () => void }) {
   );
 }
 
-function Voting({ state, onClose }: { state: RoomState; onClose: () => void }) {
+function Voting({ state }: { state: RoomState }) {
   const online = state.players.filter((p) => p.connected);
   const voted = online.filter((p) => p.hasVoted).length;
   return (
@@ -87,6 +89,7 @@ function Voting({ state, onClose }: { state: RoomState; onClose: () => void }) {
       </p>
       <h2 className="question-label">¿Quién es más probable que…</h2>
       <h1 className="question">{state.question}?</h1>
+      <Countdown state={state} />
       <p className="muted">
         {voted} de {online.length} ya votaron
       </p>
@@ -97,16 +100,11 @@ function Voting({ state, onClose }: { state: RoomState; onClose: () => void }) {
           </li>
         ))}
       </ul>
-      <button className="secondary" onClick={onClose}>
-        Cerrar votación
-      </button>
     </section>
   );
 }
 
-function Results({ state, onNext }: { state: RoomState; onNext: () => void }) {
-  const results = state.results ?? [];
-  const max = results[0]?.votes ?? 1;
+function Results({ state }: { state: RoomState }) {
   const isLast = state.round >= state.totalRounds;
   return (
     <section className="center">
@@ -118,19 +116,9 @@ function Results({ state, onNext }: { state: RoomState; onNext: () => void }) {
       ) : (
         <h1>Nadie votó 🤷</h1>
       )}
-      <ul className="bars">
-        {results.map((r) => (
-          <li key={r.playerId}>
-            <span>{playerName(state, r.playerId)}</span>
-            <div className="bar" style={{ width: `${(r.votes / max) * 100}%` }}>
-              {r.votes}
-            </div>
-          </li>
-        ))}
-      </ul>
-      <button className="big" onClick={onNext}>
-        {isLast ? 'Terminar' : 'Siguiente ronda'}
-      </button>
+      <ResultsChart state={state} />
+      <p className="muted">{isLast ? 'Termina en' : 'Siguiente pregunta en'}</p>
+      <Countdown state={state} />
     </section>
   );
 }

@@ -1,6 +1,6 @@
 # Party Room 🍻
 
-Juego de fiesta multijugador: una pantalla principal crea la sala y los demás entran desde su celular con un código de 4 letras. Primer minijuego: **¿Quién es más probable que...?**
+Juego de fiesta multijugador: una pantalla principal crea la sala y los demás entran desde su celular con un código de 4 letras. Primer minijuego: **¿Quién es más probable que...?** Cada ronda da 10 segundos para votar y 10 para ver los resultados.
 
 ## Stack
 
@@ -32,21 +32,23 @@ npm run build
 npm start       # FastAPI sirve el frontend en el puerto 3001 (o $PORT)
 ```
 
-## Despliegue: Render (backend) + Vercel (frontend)
+## Despliegue en Render
 
-| Render (Web Service) | Valor |
+| Web Service (backend) | Valor |
 |---|---|
 | Root Directory | `server` |
 | Build Command | `pip install -r requirements.txt` |
 | Start Command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
 | Health Check Path | `/health` |
-| `ALLOWED_ORIGINS` | URL del frontend, p. ej. `https://tu-app.vercel.app` |
+| `ALLOWED_ORIGINS` | URL del frontend, p. ej. `https://tu-app.onrender.com` |
 
-| Vercel | Valor |
+| Static Site (frontend) | Valor |
 |---|---|
-| Root Directory | `client` |
-| Framework Preset | Vite |
+| Root Directory | vacío (raíz del repo) |
+| Build Command | `npm install && npm run build` |
+| Publish Directory | `client/dist` |
 | `VITE_SERVER_URL` | URL del backend, p. ej. `https://tu-api.onrender.com` |
+| Redirects/Rewrites | Source `/*`, Destination `/index.html`, Action `Rewrite` |
 
 `VITE_SERVER_URL` se incrusta al compilar: si la cambias, vuelve a desplegar. Usa un solo worker e instancia, porque las salas viven en memoria.
 

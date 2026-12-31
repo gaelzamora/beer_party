@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .game.room import RESULTS_SECONDS, VOTE_SECONDS
 from .game.room_manager import RoomManager
 from .questions import QUESTIONS
 from .sockets import register_handlers
@@ -20,8 +21,12 @@ CLIENT_DIST = Path(__file__).resolve().parents[2] / "client" / "dist"
 logger = logging.getLogger("uvicorn.error")
 
 
-def create_app(total_rounds: int = 10) -> socketio.ASGIApp:
-    rooms = RoomManager(QUESTIONS, total_rounds)
+def create_app(
+    total_rounds: int = 10,
+    vote_seconds: float = VOTE_SECONDS,
+    results_seconds: float = RESULTS_SECONDS,
+) -> socketio.ASGIApp:
+    rooms = RoomManager(QUESTIONS, total_rounds, vote_seconds, results_seconds)
 
     async def sweep_forever() -> None:
         while True:

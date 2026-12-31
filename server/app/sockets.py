@@ -1,6 +1,8 @@
 """Eventos de Socket.IO. Cada handler devuelve el ack: {"ok": True, ...} o {"ok": False, "error"}."""
 
+import asyncio
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -29,7 +31,28 @@ def _fields(data: object, *names: str) -> list[str]:
 def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
     sessions: dict[str, Session] = {}
 
+    timers: dict[str, tuple[float, asyncio.Task]] = {}  # sala -> (deadline, tarea)
+
+    async def expire(room: Room, deadline: float) -> None:
+        await asyncio.sleep(max(0.0, deadline - time.monotonic()))
+        # La fase pudo cambiar antes (todos votaron) o la sala pudo borrarse.
+        if rooms.get(room.code) is room and room.deadline == deadline:
+            room.next()
+            await broadcast(room)
+
+    def schedule(room: Room) -> None:
+        """Deja un solo temporizador por sala, el de la fase actual."""
+        deadline, task = timers.get(room.code, (None, None))
+        if deadline == room.deadline:
+            return
+        if task and task is not asyncio.current_task():
+            task.cancel()
+        timers.pop(room.code, None)
+        if room.deadline is not None:
+            timers[room.code] = (room.deadline, asyncio.create_task(expire(room, room.deadline)))
+
     async def broadcast(room: Room) -> None:
+        schedule(room)
         await sio.emit("room:state", room.to_state(), room=room.code)
 
     async def handle(action: Callable[[], tuple[Room, dict]]) -> dict:
@@ -78,14 +101,6 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
 
         return await handle(action)
 
-    async def host_next(sid: str, *_):
-        def action():
-            room = host_room(sid)
-            room.next()
-            return room, {}
-
-        return await handle(action)
-
     async def player_join(sid: str, data=None):
         try:
             code, name = _fields(data, "code", "name")
@@ -128,7 +143,6 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
         "host:create": host_create,
         "host:resume": host_resume,
         "host:start": host_start,
-        "host:next": host_next,
         "player:join": player_join,
         "player:vote": player_vote,
         "disconnect": disconnect,

@@ -31,6 +31,8 @@ export interface RoomState {
   results: VoteResult[] | null;
   /** IDs de los jugadores más votados: les toca tomar. */
   losers: string[];
+  /** Segundos que le quedan a la fase actual, o null si no hay cuenta regresiva. */
+  secondsLeft: number | null;
 }
 
 export type AckResponse<T extends object = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -40,8 +42,6 @@ export interface ClientToServerEvents {
   'host:create': (ack: Ack<{ code: string; hostKey: string }>) => void;
   'host:resume': (data: { code: string; hostKey: string }, ack: Ack) => void;
   'host:start': (ack: Ack) => void;
-  /** En votación: cierra la votación. En resultados: pasa a la siguiente ronda. */
-  'host:next': (ack: Ack) => void;
   'player:join': (
     data: { code: string; name: string; playerId?: string },
     ack: Ack<{ playerId: string }>,
