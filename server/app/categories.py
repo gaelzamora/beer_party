@@ -1,4 +1,4 @@
-# Categorías de Basta, separadas por nivel.
+# Categorías de Basta. Cada partida combina las dos listas.
 NORMAL_CATEGORIES: list[str] = [
     "Cosas que hay en una peda",
     "Bebidas",
@@ -54,4 +54,16 @@ SPICY_CATEGORIES: list[str] = [
     "Cosas que prenden",
     "Cosas que apagan",
     "Cosas que pasan en una despedida de soltero",
+    "Tipos de besos",
+    "Partes del cuerpo que se muerden",
+    "Cosas que te dicen al oído",
+    "Fantasías",
+    "Lugares donde se te antoja hacer travesuras",
+    "Cosas que susurras",
+    "Excusas para quitarte la ropa",
+    "Cosas que usarías en una noche romántica",
+    "Piropos subidos de tono",
+    "Juegos para parejas",
+    "Cosas que te enamoran",
+    "Lo primero que miras de alguien",
 ]

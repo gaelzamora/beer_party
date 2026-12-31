@@ -25,7 +25,6 @@ export function App() {
   return (
     <main className="center">
       <h1 className="logo">Party Room 🍻</h1>
-      <p className="muted">¿Quién es más probable que…?</p>
       <div className="stack">
         <button className="big" onClick={() => go('play', '/play')}>
           Unirme con código

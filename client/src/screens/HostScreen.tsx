@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { MAX_NAME_LENGTH, MIN_PLAYERS, type RoomState } from '../protocol';
 import { BastaBoard } from '../components/BastaBoard';
-import { Drinkers, PickPartner, TwistBanner } from '../components/Twist';
+import { Drinkers, KissDare, PickPartner, TwistBanner } from '../components/Twist';
 import { Countdown } from '../components/Countdown';
 import { ModePicker } from '../components/ModePicker';
 import { GameSummary } from '../components/GameSummary';
@@ -205,6 +205,7 @@ function Results({ state, me, onError }: ResultsProps) {
       <Drinkers state={state} />
       {me && state.drinkers.includes(me) && <h2 className="drink">¡Te toca tomar! 🍺</h2>}
       <PickPartner state={state} me={me} onError={onError} />
+      <KissDare state={state} me={me} onError={onError} />
       <ResultsChart state={state} />
       <p className="muted">{isLast ? 'Termina en' : 'Siguiente pregunta en'}</p>
       <Countdown state={state} />

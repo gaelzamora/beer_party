@@ -2,7 +2,7 @@
 
 Juego de fiesta multijugador: una pantalla principal crea la sala y los demás entran desde su celular con un código de 4 letras. El host elige entre **Basta** (la ruleta de letras: por turnos se dice una palabra de la categoría y se bloquea su inicial, y el grupo puede reclamar "¡No vale!") y **¿Quién es más probable que...?** Cada ronda da 10 segundos para votar y 5 para ver los resultados. El host también puede unirse como jugador desde la sala de espera.
 
-El host elige el nivel (normal, picante o mezclado) y si las preguntas son aleatorias o del grupo. En modo "del grupo", cada jugador puede escribir hasta 3 preguntas anónimas. Al final hay un resumen con quién tomó más, quién recibió más votos y varios títulos.
+El host elige el nivel (normal, picante o mezclado) y si las preguntas son aleatorias o del grupo. En modo "del grupo", cada jugador puede escribir hasta 3 preguntas anónimas. El host puede activar "Más picante", que agrega retos de beso de dos o tres personas: viene apagado, cada elegido decide en su celular y quien pasa toma. Al final hay un resumen con quién tomó más, quién recibió más votos y varios títulos.
 
 ## Stack
 

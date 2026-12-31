@@ -9,7 +9,7 @@ export const MAX_QUESTION_LENGTH = 100;
 
 export type Phase = 'lobby' | 'voting' | 'results' | 'turn' | 'challenge' | 'round_end' | 'finished';
 export type Game = 'likely' | 'basta';
-export type Twist = 'doble' | 'compartido' | 'traicion';
+export type Twist = 'doble' | 'compartido' | 'traicion' | 'beso';
 
 export interface BastaState {
   category: string;
@@ -37,6 +37,8 @@ export interface Settings {
   /** Si los jugadores pueden escribir preguntas. */
   allowCustom: boolean;
   game: Game;
+  /** Si salen retos de beso en "¿Quién es más probable?". */
+  kisses: boolean;
 }
 
 export interface Summary {
@@ -69,6 +71,9 @@ export interface RoomState {
   /** Castigo compartido: perdedor -> compañero de trago. */
   picks: Record<string, string>;
   basta: BastaState | null;
+  kisses: boolean;
+  /** `passed` es null mientras los elegidos no han respondido. */
+  kiss: { playerIds: string[]; answered: string[]; passed: string[] | null } | null;
   /** Preguntas de jugadores que todavía no salen. */
   customCount: number;
   level: Level;
@@ -96,6 +101,7 @@ export interface ClientToServerEvents {
   'player:letter': (data: { letter: string }, ack: Ack) => void;
   'player:challenge': (ack: Ack) => void;
   'player:judge': (data: { valid: boolean }, ack: Ack) => void;
+  'player:kiss': (data: { accept: boolean }, ack: Ack) => void;
   'player:pick': (data: { targetId: string }, ack: Ack) => void;
 }
 

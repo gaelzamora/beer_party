@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .categories import NORMAL_CATEGORIES, SPICY_CATEGORIES
-from .game.room import random_twist
+from .game.room import random_kiss, random_twist
 from .game.room_manager import RoomManager
 from .questions import NORMAL_QUESTIONS, SPICY_QUESTIONS
 from .sockets import register_handlers
@@ -28,7 +28,7 @@ def create_app(**room_options) -> socketio.ASGIApp:
         NORMAL_QUESTIONS,
         spicy_questions=SPICY_QUESTIONS,
         categories={"normal": NORMAL_CATEGORIES, "picante": SPICY_CATEGORIES},
-        **{"pick_twist": random_twist, **room_options},
+        **{"pick_twist": random_twist, "pick_kiss": random_kiss, **room_options},
     )
 
     async def sweep_forever() -> None:

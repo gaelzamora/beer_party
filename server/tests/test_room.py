@@ -253,3 +253,45 @@ def test_shared_drink_lets_only_the_loser_pick_once():
     assert room.players[c].drinks == 1
     with pytest.raises(GameError, match="Ya elegiste"):
         room.pick(b, a)
+
+
+def kiss_room(size=2):
+    room = Room("ABCD", ["q1", "q2"], shuffle=list, pick_kiss=lambda: size)
+    ids = [room.join(f"P{i}").id for i in range(4)]
+    room.configure("picante", False, "likely", True)
+    room.start()
+    a, b, c, d = ids
+    for voter, target in [(a, b), (b, c), (c, b), (d, b)]:
+        room.vote(voter, target)
+    return room, ids
+
+
+def test_kiss_dares_are_off_by_default():
+    room = Room("ABCD", ["q1"], pick_kiss=lambda: 2)
+    for i in range(3):
+        room.join(f"P{i}")
+    room.start()
+    assert room.twist is None
+
+
+def test_most_voted_get_the_dare_and_whoever_passes_drinks():
+    room, (a, b, c, _) = kiss_room()
+    assert room.kiss["playerIds"] == [b, c]
+    with pytest.raises(GameError, match="No tienes"):
+        room.answer_kiss(a, True)
+    room.answer_kiss(b, True)
+    assert room.to_state()["kiss"] == {"playerIds": [b, c], "answered": [b], "passed": None}
+    room.answer_kiss(c, False)
+    assert room.drinkers == [c]
+    assert (room.players[b].drinks, room.players[c].drinks) == (0, 1)
+
+
+def test_three_way_dare_fills_with_others_and_silence_counts_as_pass():
+    room, (_, b, c, _) = kiss_room(3)
+    assert len(room.kiss["playerIds"]) == 3
+    room.answer_kiss(b, True)
+    room.next()
+    assert room.phase == "results"
+    assert b not in room.kiss["passed"] and c in room.kiss["passed"]
+    room.next()
+    assert room.phase == "voting"

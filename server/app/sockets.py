@@ -114,7 +114,13 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
             if not isinstance(data.get("allowCustom"), bool):
                 raise GameError("Datos inválidos")
             game = data.get("game")
-            room.configure(level, data["allowCustom"], game if isinstance(game, str) else None)
+            kisses = data.get("kisses")
+            room.configure(
+                level,
+                data["allowCustom"],
+                game if isinstance(game, str) else None,
+                kisses if isinstance(kisses, bool) else None,
+            )
             return room, {}
 
         return await handle(action)
@@ -186,6 +192,14 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
     async def player_pick(sid: str, data=None):
         return await player_action(sid, lambda room, me: room.pick(me, *_fields(data, "targetId")))
 
+    async def player_kiss(sid: str, data=None):
+        def apply(room: Room, me: str) -> None:
+            if not isinstance(data, dict) or not isinstance(data.get("accept"), bool):
+                raise GameError("Datos inválidos")
+            room.answer_kiss(me, data["accept"])
+
+        return await player_action(sid, apply)
+
     async def disconnect(sid: str, *_):
         session = sessions.pop(sid, None)
         if not session or not session.player_id:
@@ -210,6 +224,7 @@ def register_handlers(sio: socketio.AsyncServer, rooms: RoomManager) -> None:
         "player:challenge": player_challenge,
         "player:judge": player_judge,
         "player:pick": player_pick,
+        "player:kiss": player_kiss,
         "player:question": player_question,
         "disconnect": disconnect,
     }.items():

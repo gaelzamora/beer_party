@@ -16,6 +16,7 @@ export function ModePicker({ state, onError }: { state: RoomState; onError: (e: 
       level: state.level,
       allowCustom: state.allowCustom,
       game: state.game,
+      kisses: state.kisses,
       ...patch,
     });
     if (!res.ok) onError(res.error);
@@ -33,16 +34,21 @@ export function ModePicker({ state, onError }: { state: RoomState; onError: (e: 
         {option('🤔 ¿Quién es más probable?', state.game === 'likely', { game: 'likely' })}
         {option('🔤 Basta', state.game === 'basta', { game: 'basta' })}
       </div>
-      <div className="options">
-        {(Object.keys(LEVEL_LABELS) as Level[]).map((level) =>
-          option(LEVEL_LABELS[level], state.level === level, { level }),
-        )}
-      </div>
       {state.game === 'likely' && (
-        <div className="options">
-          {option('🎲 Aleatorias', !state.allowCustom, { allowCustom: false })}
-          {option('✍️ Del grupo', state.allowCustom, { allowCustom: true })}
-        </div>
+        <>
+          <div className="options">
+            {(Object.keys(LEVEL_LABELS) as Level[]).map((level) =>
+              option(LEVEL_LABELS[level], state.level === level, { level }),
+            )}
+          </div>
+          <div className="options">
+            {option('🎲 Aleatorias', !state.allowCustom, { allowCustom: false })}
+            {option('✍️ Del grupo', state.allowCustom, { allowCustom: true })}
+          </div>
+          <div className="options">
+            {option(state.kisses ? '🔥 Más picante: sí' : '🔥 Más picante: no', state.kisses, { kisses: !state.kisses })}
+          </div>
+        </>
       )}
     </>
   );

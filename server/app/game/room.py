@@ -28,6 +28,8 @@ GAMES = ("likely", "basta")
 # Rondas especiales de "¿Quién es más probable?".
 TWISTS = ("doble", "compartido", "traicion")
 TWIST_CHANCE = 0.3
+KISS_CHANCE = 0.25  # Con los retos activados, qué tan seguido sale una ronda de beso.
+KISS_ANSWER_SECONDS = 12
 PICK_EXTRA_SECONDS = 4  # Tiempo extra de resultados para elegir compañero de trago.
 
 
@@ -56,6 +58,11 @@ def random_twist() -> str | None:
     return random.choice(TWISTS) if random.random() < TWIST_CHANCE else None
 
 
+def random_kiss() -> int:
+    """Cuántas personas entran al reto de beso esta ronda: 0 (no toca), 2 o 3."""
+    return random.choice((2, 2, 3)) if random.random() < KISS_CHANCE else 0
+
+
 class Room:
     def __init__(
         self,
@@ -70,6 +77,7 @@ class Room:
         turn_seconds: float = TURN_SECONDS,
         round_end_seconds: float = ROUND_END_SECONDS,
         pick_twist: Callable[[], str | None] = lambda: None,
+        pick_kiss: Callable[[], int] = lambda: 0,
     ) -> None:
         if not questions:
             raise ValueError("Se necesita al menos una pregunta")
@@ -103,6 +111,10 @@ class Room:
         self._turn_seconds = turn_seconds
         self._round_end_seconds = round_end_seconds
         self._pick_twist = pick_twist
+        self._pick_kiss = pick_kiss
+        self.kisses = False  # Retos de beso: apagados hasta que el host los active.
+        self._kiss_size = 0
+        self.kiss: dict | None = None
         self.twist: str | None = None
         self.drinkers: list[str] = []
         self.picks: dict[str, str] = {}  # perdedor -> con quién comparte el trago
@@ -163,7 +175,8 @@ class Room:
             player.majority_votes = player.missed_votes = 0
             player.words = player.words_rejected = player.challenges = 0
         if self.game == "basta":
-            categories = self._pick_mixed(self._categories, self._category_decks, BASTA_ROUNDS)
+            # Basta no tiene selector de nivel: siempre combina todas las categorías.
+            categories = self._pick_mixed(self._categories, self._category_decks, BASTA_ROUNDS, "mezclado")
             self.basta = Basta(self, categories, self._turn_seconds, self._round_end_seconds)
             self.basta.start()
             return
@@ -173,7 +186,7 @@ class Room:
             player.questions_sent = 0
         self._next_round()
 
-    def configure(self, level: str, allow_custom: bool, game: str | None = None) -> None:
+    def configure(self, level: str, allow_custom: bool, game: str | None = None, kisses: bool | None = None) -> None:
         self._touch()
         if self.phase not in ("lobby", "finished"):
             raise GameError("Solo puedes cambiar el modo antes de empezar")
@@ -185,6 +198,8 @@ class Room:
             self.game = game
         self.level = level
         self.allow_custom = allow_custom
+        if kisses is not None:
+            self.kisses = kisses
 
     def add_question(self, player_id: str, raw_text: str) -> None:
         self._touch()
@@ -251,6 +266,34 @@ class Room:
         self.picks[player_id] = target_id
         self.players[target_id].drinks += 1
 
+    def answer_kiss(self, player_id: str, accept: bool) -> None:
+        """Cada elegido decide por sí mismo. Las respuestas no se revelan hasta que termina."""
+        self._touch()
+        kiss = self.kiss
+        if self.phase != "results" or not kiss or kiss["passed"] is not None or player_id not in kiss["playerIds"]:
+            raise GameError("No tienes un reto pendiente")
+        if player_id in kiss["answers"]:
+            raise GameError("Ya respondiste")
+        kiss["answers"][player_id] = accept
+        if len(kiss["answers"]) == len(kiss["playerIds"]):
+            self._resolve_kiss()
+
+    def _start_kiss(self) -> None:
+        """Entran los más votados; si no alcanzan, se completa al azar."""
+        connected = [p.id for p in self.players.values() if p.connected]
+        voted = [r["playerId"] for r in self.results if r["playerId"] in connected]
+        others = self.shuffle([pid for pid in connected if pid not in voted])
+        self.kiss = {"playerIds": (voted + others)[: self._kiss_size], "answers": {}, "passed": None}
+        self.deadline = time.monotonic() + KISS_ANSWER_SECONDS
+
+    def _resolve_kiss(self) -> None:
+        """Toma quien pasó o no contestó."""
+        passed = [pid for pid in self.kiss["playerIds"] if not self.kiss["answers"].get(pid, False)]
+        for player_id in passed:
+            self.players[player_id].drinks += 1
+        self.kiss["passed"] = self.drinkers = passed
+        self.deadline = time.monotonic() + self._results_seconds
+
     def _require_basta(self) -> Basta:
         if not self.basta:
             raise GameError("No están jugando Basta")
@@ -263,6 +306,8 @@ class Room:
             self.basta.expire()
         elif self.phase == "voting":
             self._close_voting()
+        elif self.phase == "results" and self.kiss and self.kiss["passed"] is None:
+            self._resolve_kiss()
         elif self.phase == "results":
             if self.round >= self.total_rounds:
                 self.phase = "finished"
@@ -296,6 +341,9 @@ class Room:
             "twist": self.twist,
             "drinkers": self.drinkers,
             "picks": self.picks,
+            "kisses": self.kisses,
+            "kiss": self.kiss
+            and {"playerIds": self.kiss["playerIds"], "answered": list(self.kiss["answers"]), "passed": self.kiss["passed"]},
             "basta": self.basta.to_state() if self.basta and self.phase in ("turn", "challenge", "round_end") else None,
             # Solo la cantidad: las preguntas son anónimas y sorpresa.
             "customCount": len(self._custom),
@@ -311,18 +359,18 @@ class Room:
         custom = self.shuffle(self._custom)[: self.total_rounds] if self.allow_custom else []
         for question in custom:
             self._custom.remove(question)
-        rest = self._pick_mixed(self._questions, self._decks, self.total_rounds - len(custom))
+        rest = self._pick_mixed(self._questions, self._decks, self.total_rounds - len(custom), self.level)
         return self.shuffle(custom + rest)
 
-    def _pick_mixed(self, source: dict[str, list[str]], decks: dict[str, list[str]], amount: int) -> list[str]:
+    def _pick_mixed(self, source: dict[str, list[str]], decks: dict[str, list[str]], amount: int, level: str) -> list[str]:
         """Saca cartas según el nivel. Los mazos se conservan entre partidas para no repetir."""
-        levels = self.shuffle(["normal", "picante"]) if self.level == "mezclado" else [self.level]
+        levels = self.shuffle(["normal", "picante"]) if level == "mezclado" else [level]
         picked = []
         for i in range(amount):
-            level = levels[i % len(levels)]
-            if not decks[level]:
-                decks[level] = self.shuffle(source[level])
-            picked.append(decks[level].pop())
+            name = levels[i % len(levels)]
+            if not decks[name]:
+                decks[name] = self.shuffle(source[name])
+            picked.append(decks[name].pop())
         return picked
 
     def _summary(self) -> dict:
@@ -373,7 +421,9 @@ class Room:
         self.losers = []
         self.drinkers = []
         self.picks = {}
-        self.twist = self._pick_twist()
+        self.kiss = None
+        self._kiss_size = self._pick_kiss() if self.kisses else 0
+        self.twist = "beso" if self._kiss_size else self._pick_twist()
         self.phase = "voting"
         self.deadline = time.monotonic() + self._vote_seconds
 
@@ -390,6 +440,13 @@ class Room:
             self.players[target].votes_received += 1
             player.self_votes += target == player.id
             player.majority_votes += target in self.losers
+        if self.twist == "beso":
+            self.phase = "results"
+            self.drinkers = []
+            self.deadline = time.monotonic() + self._results_seconds
+            if self.losers:  # Si nadie votó, no hay reto.
+                self._start_kiss()
+            return
         if self.twist == "traicion":
             self.drinkers = [voter for voter, target in self.votes.items() if target in self.losers]
         else:

@@ -17,7 +17,7 @@ async def connect_to():
 
     async def _start(**options):
         server = uvicorn.Server(
-            uvicorn.Config(create_app(total_rounds=1, pick_twist=lambda: None, **options), port=0, log_level="warning")
+            uvicorn.Config(create_app(total_rounds=1, pick_twist=lambda: None, pick_kiss=lambda: 0, **options), port=0, log_level="warning")
         )
         running.append((server, asyncio.create_task(server.serve())))
         while not server.started:

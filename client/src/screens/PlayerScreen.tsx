@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { CODE_LENGTH, MAX_NAME_LENGTH, type RoomState } from '../protocol';
 import { BastaBoard } from '../components/BastaBoard';
-import { Drinkers, PickPartner, TwistBanner } from '../components/Twist';
+import { Drinkers, KissDare, PickPartner, TwistBanner } from '../components/Twist';
 import { Countdown } from '../components/Countdown';
 import { GAME_LABELS, LEVEL_LABELS } from '../components/ModePicker';
 import { GameSummary } from '../components/GameSummary';
@@ -139,7 +139,9 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
         <h2>¡Ya estás dentro!</h2>
         <p className="muted">Esperando a que el host empiece… ({state.players.length} jugadores)</p>
         <p>
-          {GAME_LABELS[state.game]} · {LEVEL_LABELS[state.level]}
+          {GAME_LABELS[state.game]}
+          {state.game === 'likely' && ` · ${LEVEL_LABELS[state.level]}`}
+          {state.game === 'likely' && state.kisses && ' · 🔥 Más picante'}
         </p>
         {state.game === 'likely' && state.allowCustom && myself && <QuestionForm sent={myself.questionsSent} />}
       </section>
@@ -173,6 +175,7 @@ function PlayerView({ state, me, onError }: { state: RoomState; me: string; onEr
         {state.drinkers.includes(me) && <h1 className="drink">¡Te toca tomar! 🍺</h1>}
         <Drinkers state={state} />
         <PickPartner state={state} me={me} onError={onError} />
+        <KissDare state={state} me={me} onError={onError} />
         <p className="muted">¿Quién es más probable que {state.question}?</p>
         <ResultsChart state={state} />
         <Countdown state={state} />
